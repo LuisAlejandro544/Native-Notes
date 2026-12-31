@@ -84,6 +84,11 @@ void main() {
     await tester.tap(find.byKey(const Key('open_settings_button')));
     await tester.pumpAndSettle();
     expect(find.text('Ajustes'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Rust core v0.1.0-test'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text('Rust core v0.1.0-test'), findsOneWidget);
   });
 }
