@@ -1,0 +1,9 @@
+.dart_tool/
+.packages
+build/
+android/
+rust/target/
+android_jniLibs/
+*.iml
+.idea/
+pubspec.lock

@@ -1,0 +1,23 @@
+[package]
+name = "native_notes_core"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Motor nativo en Rust para gestión, búsqueda y persistencia de notas."
+
+[lib]
+name = "native_notes_core"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.158"
+uuid = { version = "1.30.1", features = ["v4"] }
+chrono = { version = "0.4.46", features = ["serde"] }
+thiserror = "2.0.29"
+
+[profile.release]
+opt-level = 3
+strip = true
+lto = true
+codegen-units = 1
