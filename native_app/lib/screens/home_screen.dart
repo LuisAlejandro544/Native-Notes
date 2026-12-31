@@ -2,7 +2,7 @@
 // Permite visualizar notas creadas en lista o cuadrícula, filtrar por estado
 // (Todas, Fijadas, Recientes), buscar, abrir ajustes y crear notas nuevas.
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../models/note.dart';

@@ -1,7 +1,7 @@
 // Hoja modal (popup) con metadatos detallados de una nota abierta en el editor:
 // conteos de palabras/caracteres/líneas, fechas reales y botón de eliminación.
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
 
 import '../models/note.dart';

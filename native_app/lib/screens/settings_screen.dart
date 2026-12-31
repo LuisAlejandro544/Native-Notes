@@ -1,7 +1,7 @@
 // Pantalla de ajustes de apariencia, diseño de biblioteca, tipografía del editor
 // y detalles reales del almacenamiento y versión del motor nativo Rust.
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../models/note.dart';

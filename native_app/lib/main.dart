@@ -2,7 +2,7 @@
 // Configura los controladores globales, el tema editorial claro/oscuro
 // y arranca en la pantalla principal de biblioteca de notas.
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import 'screens/home_screen.dart';

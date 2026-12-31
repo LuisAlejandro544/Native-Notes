@@ -8,7 +8,7 @@ import '../models/note.dart';
 import 'native_rust_bridge.dart';
 
 class NotesController extends ChangeNotifier {
-  NotesController({required NotesEngine engine}) : _engine = engine;
+  NotesController({required this._engine});
 
   final NotesEngine _engine;
 

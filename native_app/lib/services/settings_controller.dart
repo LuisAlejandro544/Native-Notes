@@ -4,14 +4,13 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../models/note.dart';
 
 class SettingsController extends ChangeNotifier {
-  SettingsController({bool enableDiskPersistence = true})
-      : _enableDiskPersistence = enableDiskPersistence;
+  SettingsController({this._enableDiskPersistence = true});
 
   final bool _enableDiskPersistence;
   AppSettings _settings = const AppSettings();

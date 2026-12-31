@@ -1,7 +1,7 @@
 // Estado vacío reutilizable para la biblioteca principal, filtro de fijadas
 // y pantalla de búsqueda cuando no hay elementos para mostrar.
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../theme/app_theme.dart';
 

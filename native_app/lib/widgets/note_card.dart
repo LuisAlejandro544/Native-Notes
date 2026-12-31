@@ -1,7 +1,7 @@
 // Tarjeta editorial de nota usada tanto en vista de lista como en cuadrícula.
 // Muestra título, extracto, indicador de fijada, fecha y menú rápido de acciones.
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
 
 import '../models/note.dart';

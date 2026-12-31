@@ -2,7 +2,7 @@
 // Define paletas cálidas clara y oscura, tipografía con contraste jerárquico
 // y estilos reutilizables para tarjetas, campos de texto y barras.
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 /// Tokens cromáticos adicionales accesibles desde `Theme.of(context).extension`.

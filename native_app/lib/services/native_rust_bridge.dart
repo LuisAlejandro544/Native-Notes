@@ -110,8 +110,7 @@ Map<String, dynamic> _decodeEnvelope(String rawJson) {
 
 /// Implementación real respaldada por el motor nativo en Rust.
 class RustNotesEngine implements NotesEngine {
-  RustNotesEngine({String? overrideStorageDir})
-      : _overrideStorageDir = overrideStorageDir;
+  RustNotesEngine({this._overrideStorageDir});
 
   final String? _overrideStorageDir;
   String? _cachedStorageDir;
