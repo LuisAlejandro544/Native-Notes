@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:native_notes/main.dart';
 import 'package:native_notes/services/notes_controller.dart';
 import 'package:native_notes/services/settings_controller.dart';
+import 'package:native_notes/services/startup_metrics.dart';
 
 import 'in_memory_engine.dart';
 
@@ -184,5 +185,53 @@ void main() {
         .text;
     expect(text, contains('- [x] Tarea pendiente'));
     expect(created.id, isNotEmpty);
+  });
+
+  testWidgets('navega desde Ajustes a Herramientas de depuración y muestra tiempos',
+      (WidgetTester tester) async {
+    final notesController = NotesController(engine: InMemoryTestEngine());
+    final settingsController = SettingsController(enableDiskPersistence: false);
+    final metrics = StartupMetricsService(enableDiskPersistence: false)
+      ..seedReportForTest(
+        StartupReport(
+          recordedAt: DateTime(2026, 12, 31, 20, 46, 0),
+          settingsLoadMs: 10,
+          rustInitMs: 32,
+          firstFrameMs: 150,
+          totalMs: 340,
+          notesCount: 3,
+          engineVersion: '0.1.0-test',
+          androidProcessMs: 190,
+          androidSdkInt: 34,
+          deviceLabel: 'DemoPhone',
+          primaryAbi: 'arm64-v8a',
+        ),
+      );
+    await notesController.initialize();
+
+    await tester.pumpWidget(
+      NativeNotesApp(
+        notesController: notesController,
+        settingsController: settingsController,
+        startupMetrics: metrics,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('open_settings_button')));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('open_debug_tools_tile')),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.byKey(const Key('open_debug_tools_tile')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Herramientas de depuración'), findsOneWidget);
+    expect(find.text('340 ms'), findsAtLeastNWidgets(1));
+    expect(find.text('190 ms'), findsOneWidget);
+    expect(find.text('32 ms'), findsOneWidget);
+    expect(find.byKey(const Key('copy_startup_report_button')), findsOneWidget);
   });
 }

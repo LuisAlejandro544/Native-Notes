@@ -14,6 +14,7 @@ Native-Notes/
 ├── index.html, package.json, src/   # Contenedor web Hello World (no tocar)
 └── native_app/                      # Aplicación móvil real (Flutter + Dart + Rust)
     ├── README.md
+    ├── android_overrides/MainActivity.kt # Canal nativo de métricas de arranque Android
     ├── pubspec.yaml                 # Dependencias Flutter/Dart (material_ui 1.14, etc.)
     ├── analysis_options.yaml        # Reglas de linting (flutter_lints 6.0)
     ├── lib/
@@ -27,13 +28,15 @@ Native-Notes/
     │   │   ├── notes_controller.dart       # Estado reactivo: notas activas, papelera y búsqueda
     │   │   ├── settings_controller.dart    # Persistencia JSON de preferencias
     │   │   ├── editor_history.dart         # Undo/Redo, remapeo de fuentes y formato rápido
-    │   │   └── live_markdown_controller.dart # Renderizado en vivo de spans Rust + fuente por párrafo
+    │   │   ├── live_markdown_controller.dart # Renderizado en vivo de spans Rust + fuente por párrafo
+    │   │   └── startup_metrics.dart          # Cronómetro real Android + Flutter + Rust
     │   ├── screens/
     │   │   ├── home_screen.dart     # Biblioteca principal (lista/cuadrícula, filtros, papelera)
     │   │   ├── editor_screen.dart   # Editor en vivo + undo/redo + barra rápida + autoguardado
     │   │   ├── search_screen.dart   # Búsqueda en vivo delegada a Rust
     │   │   ├── trash_screen.dart    # Papelera (restaurar, borrar definitivo, vaciar)
-    │   │   └── settings_screen.dart # Tema, vista, tamaño de fuente, acceso a papelera y motor
+    │   │   ├── settings_screen.dart     # Tema, vista, tamaño de fuente, papelera y depuración
+    │   │   └── debug_tools_screen.dart  # Medición real de arranque e historial
     │   └── widgets/
     │       ├── note_card.dart            # Tarjeta reutilizable de nota
     │       ├── empty_notes_state.dart    # Estado vacío reutilizable

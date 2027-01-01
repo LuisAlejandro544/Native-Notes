@@ -7,7 +7,9 @@ import 'package:provider/provider.dart';
 import '../models/note.dart';
 import '../services/notes_controller.dart';
 import '../services/settings_controller.dart';
+import '../services/startup_metrics.dart';
 import '../theme/app_theme.dart';
+import 'debug_tools_screen.dart';
 import 'trash_screen.dart';
 
 class SettingsScreen extends StatelessWidget {
@@ -18,6 +20,7 @@ class SettingsScreen extends StatelessWidget {
     final p = context.palette;
     final settingsCtrl = context.watch<SettingsController>();
     final notesCtrl = context.watch<NotesController>();
+    final startupMetrics = context.watch<StartupMetricsService>();
     final settings = settingsCtrl.settings;
 
     return Scaffold(
@@ -160,6 +163,25 @@ class SettingsScreen extends StatelessWidget {
                     Navigator.of(context).push(
                       MaterialPageRoute<void>(
                         builder: (_) => const TrashScreen(),
+                      ),
+                    );
+                  },
+                ),
+                Divider(color: p.border),
+                ListTile(
+                  key: const Key('open_debug_tools_tile'),
+                  leading: Icon(Icons.bug_report_outlined, color: p.accent),
+                  title: const Text('Herramientas de depuración'),
+                  subtitle: Text(
+                    startupMetrics.latest != null
+                        ? 'Último arranque: ${startupMetrics.latest!.formattedTotal}'
+                        : 'Medición de arranque y diagnóstico',
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const DebugToolsScreen(),
                       ),
                     );
                   },

@@ -111,6 +111,18 @@ jobs:
                   )
               gradle_groovy.write_text(txt)
               print('Patched build.gradle')
+          main_activities = list(Path('native_app/android/app/src/main/kotlin').rglob('MainActivity.kt'))
+          template = Path('native_app/android_overrides/MainActivity.kt')
+          if main_activities and template.exists():
+              ma = main_activities[0]
+              pkg = next(
+                  (ln.strip().removeprefix('package ').strip() for ln in ma.read_text().splitlines() if ln.strip().startswith('package ')),
+                  'com.nativenotes.app.native_notes',
+              )
+              ma.write_text(template.read_text().replace('__PACKAGE_NAME__', pkg))
+              print('Patched MainActivity.kt:', ma, 'package:', pkg)
+          else:
+              print('WARNING: MainActivity.kt or template not found')
           PY
 
       - name: Run Flutter pub get, analyze, and tests
