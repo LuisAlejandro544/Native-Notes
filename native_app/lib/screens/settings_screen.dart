@@ -1,5 +1,5 @@
-// Pantalla de ajustes de apariencia, diseño de biblioteca, tipografía del editor
-// y detalles reales del almacenamiento y versión del motor nativo Rust.
+// Pantalla de ajustes de apariencia, vista de biblioteca, tipografía del editor,
+// acceso a la papelera y detalles reales del motor nativo Rust.
 
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -8,6 +8,7 @@ import '../models/note.dart';
 import '../services/notes_controller.dart';
 import '../services/settings_controller.dart';
 import '../theme/app_theme.dart';
+import 'trash_screen.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -138,6 +139,32 @@ class SettingsScreen extends StatelessWidget {
                   ),
                 ],
               ),
+            ),
+          ),
+          const SizedBox(height: 24),
+          const _SectionHeader(title: 'Papelera y datos'),
+          Card(
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              children: <Widget>[
+                ListTile(
+                  leading: Icon(Icons.delete_outline_rounded, color: p.accent),
+                  title: const Text('Papelera de reciclaje'),
+                  subtitle: Text(
+                    notesCtrl.trashCount == 0
+                        ? 'No hay notas eliminadas'
+                        : '${notesCtrl.trashCount} ${notesCtrl.trashCount == 1 ? 'nota recuperable' : 'notas recuperables'}',
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const TrashScreen(),
+                      ),
+                    );
+                  },
+                ),
+              ],
             ),
           ),
           const SizedBox(height: 24),

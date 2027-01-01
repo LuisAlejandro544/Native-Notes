@@ -1,6 +1,6 @@
 // Puente FFI entre Flutter/Dart y la biblioteca nativa Rust (`libnative_notes_core.so`).
-// Todas las operaciones de disco y búsqueda se ejecutan en un Isolate secundario
-// para no bloquear nunca el hilo principal de la interfaz.
+// Incluye notas activas, papelera, tipografías por párrafo y parser Markdown en vivo.
+// Todas las operaciones se ejecutan en un Isolate secundario para no frenar la UI.
 
 import 'dart:convert';
 import 'dart:ffi';
@@ -22,7 +22,6 @@ class NotesEngineException implements Exception {
 }
 
 /// Contrato abstracto del motor de notas.
-/// Permite inyectar implementaciones controladas durante pruebas unitarias.
 abstract class NotesEngine {
   Future<String> getEngineVersion();
   Future<String> getStoragePath();
@@ -34,10 +33,16 @@ abstract class NotesEngine {
     required String title,
     required String content,
     bool? pinned,
+    Map<int, String>? paragraphFonts,
   });
-  Future<void> deleteNote(String id);
+  Future<void> trashNote(String id);
+  Future<List<NoteSummary>> listTrash();
+  Future<Note> restoreNote(String id);
+  Future<void> permanentlyDeleteNote(String id);
+  Future<int> emptyTrash();
   Future<List<NoteSummary>> searchNotes(String query);
   Future<TextStats> computeStats(String content);
+  Future<List<FormatSpan>> parseMarkdown(String content);
 }
 
 // Firmas nativas C-ABI de `libnative_notes_core.so`.
@@ -67,6 +72,7 @@ typedef _UpdateNative = Pointer<Utf8> Function(
   Pointer<Utf8>,
   Pointer<Utf8>,
   Int32,
+  Pointer<Utf8>,
 );
 typedef _UpdateDart = Pointer<Utf8> Function(
   Pointer<Utf8>,
@@ -74,6 +80,7 @@ typedef _UpdateDart = Pointer<Utf8> Function(
   Pointer<Utf8>,
   Pointer<Utf8>,
   int,
+  Pointer<Utf8>,
 );
 
 typedef _FreeNative = Void Function(Pointer<Utf8>);
@@ -81,7 +88,6 @@ typedef _FreeDart = void Function(Pointer<Utf8>);
 
 const String _androidLibName = 'libnative_notes_core.so';
 
-/// Abre la librería nativa compilada para Android (32 o 64 bits según el dispositivo).
 DynamicLibrary _openLibrary() {
   if (Platform.isAndroid || Platform.isLinux) {
     return DynamicLibrary.open(_androidLibName);
@@ -213,9 +219,21 @@ class RustNotesEngine implements NotesEngine {
     required String title,
     required String content,
     bool? pinned,
+    Map<int, String>? paragraphFonts,
   }) async {
     final storageDir = await getStoragePath();
     final pinFlag = pinned == null ? -1 : (pinned ? 1 : 0);
+    String fontsJson = '';
+    if (paragraphFonts != null) {
+      final map = <String, String>{};
+      paragraphFonts.forEach((key, value) {
+        if (value != 'sans') {
+          map[key.toString()] = value;
+        }
+      });
+      fontsJson = jsonEncode(map);
+    }
+
     return Isolate.run(() {
       final lib = _openLibrary();
       final fn = lib.lookupFunction<_UpdateNative, _UpdateDart>(
@@ -225,9 +243,13 @@ class RustNotesEngine implements NotesEngine {
       final idPtr = id.toNativeUtf8();
       final titlePtr = title.toNativeUtf8();
       final contentPtr = content.toNativeUtf8();
+      final fontsPtr = fontsJson.toNativeUtf8();
       try {
         final envelope = _decodeEnvelope(
-          _consumeCString(lib, fn(dirPtr, idPtr, titlePtr, contentPtr, pinFlag)),
+          _consumeCString(
+            lib,
+            fn(dirPtr, idPtr, titlePtr, contentPtr, pinFlag, fontsPtr),
+          ),
         );
         return Note.fromJson(envelope['data'] as Map<String, dynamic>);
       } finally {
@@ -235,17 +257,18 @@ class RustNotesEngine implements NotesEngine {
         calloc.free(idPtr);
         calloc.free(titlePtr);
         calloc.free(contentPtr);
+        calloc.free(fontsPtr);
       }
     });
   }
 
   @override
-  Future<void> deleteNote(String id) async {
+  Future<void> trashNote(String id) async {
     final storageDir = await getStoragePath();
     return Isolate.run(() {
       final lib = _openLibrary();
       final fn = lib.lookupFunction<_TwoArgsNative, _TwoArgsDart>(
-        'nn_delete_note',
+        'nn_trash_note',
       );
       final dirPtr = storageDir.toNativeUtf8();
       final idPtr = id.toNativeUtf8();
@@ -254,6 +277,82 @@ class RustNotesEngine implements NotesEngine {
       } finally {
         calloc.free(dirPtr);
         calloc.free(idPtr);
+      }
+    });
+  }
+
+  @override
+  Future<List<NoteSummary>> listTrash() async {
+    final storageDir = await getStoragePath();
+    return Isolate.run(() {
+      final lib = _openLibrary();
+      final fn = lib.lookupFunction<_OneArgNative, _OneArgDart>('nn_list_trash');
+      final dirPtr = storageDir.toNativeUtf8();
+      try {
+        final envelope = _decodeEnvelope(_consumeCString(lib, fn(dirPtr)));
+        final items = (envelope['data'] as List<dynamic>? ?? <dynamic>[]);
+        return items
+            .map((e) => NoteSummary.fromJson(e as Map<String, dynamic>))
+            .toList();
+      } finally {
+        calloc.free(dirPtr);
+      }
+    });
+  }
+
+  @override
+  Future<Note> restoreNote(String id) async {
+    final storageDir = await getStoragePath();
+    return Isolate.run(() {
+      final lib = _openLibrary();
+      final fn = lib.lookupFunction<_TwoArgsNative, _TwoArgsDart>(
+        'nn_restore_note',
+      );
+      final dirPtr = storageDir.toNativeUtf8();
+      final idPtr = id.toNativeUtf8();
+      try {
+        final envelope = _decodeEnvelope(
+          _consumeCString(lib, fn(dirPtr, idPtr)),
+        );
+        return Note.fromJson(envelope['data'] as Map<String, dynamic>);
+      } finally {
+        calloc.free(dirPtr);
+        calloc.free(idPtr);
+      }
+    });
+  }
+
+  @override
+  Future<void> permanentlyDeleteNote(String id) async {
+    final storageDir = await getStoragePath();
+    return Isolate.run(() {
+      final lib = _openLibrary();
+      final fn = lib.lookupFunction<_TwoArgsNative, _TwoArgsDart>(
+        'nn_permanently_delete_note',
+      );
+      final dirPtr = storageDir.toNativeUtf8();
+      final idPtr = id.toNativeUtf8();
+      try {
+        _decodeEnvelope(_consumeCString(lib, fn(dirPtr, idPtr)));
+      } finally {
+        calloc.free(dirPtr);
+        calloc.free(idPtr);
+      }
+    });
+  }
+
+  @override
+  Future<int> emptyTrash() async {
+    final storageDir = await getStoragePath();
+    return Isolate.run(() {
+      final lib = _openLibrary();
+      final fn = lib.lookupFunction<_OneArgNative, _OneArgDart>('nn_empty_trash');
+      final dirPtr = storageDir.toNativeUtf8();
+      try {
+        final envelope = _decodeEnvelope(_consumeCString(lib, fn(dirPtr)));
+        return (envelope['data'] as num?)?.toInt() ?? 0;
+      } finally {
+        calloc.free(dirPtr);
       }
     });
   }
@@ -294,6 +393,26 @@ class RustNotesEngine implements NotesEngine {
       try {
         final envelope = _decodeEnvelope(_consumeCString(lib, fn(contentPtr)));
         return TextStats.fromJson(envelope['data'] as Map<String, dynamic>);
+      } finally {
+        calloc.free(contentPtr);
+      }
+    });
+  }
+
+  @override
+  Future<List<FormatSpan>> parseMarkdown(String content) {
+    return Isolate.run(() {
+      final lib = _openLibrary();
+      final fn = lib.lookupFunction<_OneArgNative, _OneArgDart>(
+        'nn_parse_markdown',
+      );
+      final contentPtr = content.toNativeUtf8();
+      try {
+        final envelope = _decodeEnvelope(_consumeCString(lib, fn(contentPtr)));
+        final items = (envelope['data'] as List<dynamic>? ?? <dynamic>[]);
+        return items
+            .map((e) => FormatSpan.fromJson(e as Map<String, dynamic>))
+            .toList();
       } finally {
         calloc.free(contentPtr);
       }

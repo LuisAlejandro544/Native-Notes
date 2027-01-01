@@ -1,6 +1,6 @@
 // Pantalla principal de biblioteca de notas.
-// Permite visualizar notas creadas en lista o cuadrícula, filtrar por estado
-// (Todas, Fijadas, Recientes), buscar, abrir ajustes y crear notas nuevas.
+// Permite visualizar notas activas en lista o cuadrícula, filtrar por estado,
+// buscar, ir a la papelera, abrir ajustes y crear notas nuevas.
 
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -14,6 +14,7 @@ import '../widgets/note_card.dart';
 import 'editor_screen.dart';
 import 'search_screen.dart';
 import 'settings_screen.dart';
+import 'trash_screen.dart';
 
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
@@ -57,32 +58,21 @@ class HomeScreen extends StatelessWidget {
     }
   }
 
-  Future<void> _confirmDelete(BuildContext context, NoteSummary summary) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogCtx) => AlertDialog(
-        title: const Text('Eliminar nota'),
-        content: Text(
-          '¿Seguro que quieres eliminar "${summary.displayTitle}"?',
+  Future<void> _moveToTrash(BuildContext context, NoteSummary summary) async {
+    final controller = context.read<NotesController>();
+    await controller.deleteNote(summary.id);
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('"${summary.displayTitle}" movida a la papelera.'),
+        action: SnackBarAction(
+          label: 'Deshacer',
+          onPressed: () {
+            controller.restoreNote(summary.id);
+          },
         ),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(dialogCtx).pop(false),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogCtx).pop(true),
-            style: FilledButton.styleFrom(
-              backgroundColor: dialogCtx.palette.danger,
-              foregroundColor: Colors.white,
-            ),
-            child: const Text('Eliminar'),
-          ),
-        ],
       ),
     );
-    if (confirmed != true || !context.mounted) return;
-    await context.read<NotesController>().deleteNote(summary.id);
   }
 
   @override
@@ -124,6 +114,21 @@ class HomeScreen extends StatelessWidget {
             },
           ),
           IconButton(
+            key: const Key('open_trash_button'),
+            tooltip: 'Papelera',
+            icon: Badge(
+              isLabelVisible: notesCtrl.trashCount > 0,
+              label: Text('${notesCtrl.trashCount}'),
+              backgroundColor: p.accent,
+              child: const Icon(Icons.delete_outline_rounded),
+            ),
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => const TrashScreen()),
+              );
+            },
+          ),
+          IconButton(
             key: const Key('toggle_layout_button'),
             tooltip: layout == LibraryLayout.list
                 ? 'Cambiar a cuadrícula'
@@ -151,7 +156,7 @@ class HomeScreen extends StatelessWidget {
               );
             },
           ),
-          const SizedBox(width: 6),
+          const SizedBox(width: 4),
         ],
       ),
       body: Column(
@@ -215,7 +220,7 @@ class HomeScreen extends StatelessWidget {
         icon: Icons.article_outlined,
         title: 'Tu cuaderno está vacío',
         subtitle:
-            'Crea tu primera nota y escribe en vivo con guardado instantáneo.',
+            'Crea tu primera nota con formato en vivo y tipografías por párrafo.',
         actionLabel: 'Crear primera nota',
         onAction: () => _createAndOpenNote(context),
       );
@@ -242,7 +247,7 @@ class HomeScreen extends StatelessWidget {
                   compact: true,
                   onTap: () => _openNote(context, note),
                   onTogglePin: () => notesCtrl.togglePin(note),
-                  onDelete: () => _confirmDelete(context, note),
+                  onDelete: () => _moveToTrash(context, note),
                 );
               },
             )
@@ -257,7 +262,7 @@ class HomeScreen extends StatelessWidget {
                   compact: false,
                   onTap: () => _openNote(context, note),
                   onTogglePin: () => notesCtrl.togglePin(note),
-                  onDelete: () => _confirmDelete(context, note),
+                  onDelete: () => _moveToTrash(context, note),
                 );
               },
             ),

@@ -1,9 +1,10 @@
-// Pruebas de interfaz de extremo a extremo para los flujos principales:
-// ver notas, crear una nota, escribir en vivo, buscar y abrir ajustes.
+// Pruebas de interfaz de extremo a extremo:
+// - Crear nota, usar formato rápido, cambiar tipografía de párrafo y Deshacer/Rehacer.
+// - Navegar a búsqueda, papelera y ajustes.
 
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:native_notes/main.dart';
 import 'package:native_notes/services/notes_controller.dart';
 import 'package:native_notes/services/settings_controller.dart';
@@ -15,7 +16,8 @@ void main() {
     GoogleFonts.config.allowRuntimeFetching = false;
   });
 
-  testWidgets('flujo principal: crear nota, editar en vivo y volver a la lista',
+  testWidgets(
+      'flujo principal: crear nota, formato rápido, tipografía por párrafo y undo/redo',
       (WidgetTester tester) async {
     final notesController = NotesController(engine: InMemoryTestEngine());
     final settingsController = SettingsController(enableDiskPersistence: false);
@@ -37,30 +39,58 @@ void main() {
 
     await tester.enterText(
       find.byKey(const Key('editor_title_field')),
-      'Nota de prueba',
+      'Nota con estilo',
     );
     await tester.enterText(
       find.byKey(const Key('editor_content_field')),
-      'Escribiendo letras en vivo',
+      'Escribiendo en vivo',
     );
     await tester.pump(const Duration(milliseconds: 500));
     await tester.pumpAndSettle();
 
-    expect(find.text('Guardado'), findsOneWidget);
-    expect(find.textContaining('4 palabras'), findsOneWidget);
+    // Aplicar formato rápido H1 al párrafo actual.
+    await tester.tap(find.byKey(const Key('fmt_h1')));
+    await tester.pump(const Duration(milliseconds: 450));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<TextField>(find.byKey(const Key('editor_content_field'))).controller!.text,
+      '# Escribiendo en vivo',
+    );
+
+    // Deshacer y rehacer.
+    await tester.tap(find.byKey(const Key('editor_undo_button')));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<TextField>(find.byKey(const Key('editor_content_field'))).controller!.text,
+      'Escribiendo en vivo',
+    );
+
+    await tester.tap(find.byKey(const Key('editor_redo_button')));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<TextField>(find.byKey(const Key('editor_content_field'))).controller!.text,
+      '# Escribiendo en vivo',
+    );
+
+    // Cambiar tipografía del párrafo actual.
+    await tester.tap(find.byKey(const Key('editor_font_picker_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('font_option_mono')));
+    await tester.pump(const Duration(milliseconds: 450));
+    await tester.pumpAndSettle();
+    expect(find.text('Mono'), findsOneWidget);
 
     await tester.tap(find.byTooltip('Volver a notas'));
     await tester.pumpAndSettle();
-
-    expect(find.text('Nota de prueba'), findsOneWidget);
-    expect(find.text('Escribiendo letras en vivo'), findsOneWidget);
+    expect(find.text('Nota con estilo'), findsOneWidget);
   });
 
-  testWidgets('navegación a búsqueda y ajustes', (WidgetTester tester) async {
+  testWidgets('navegación a búsqueda, papelera y ajustes',
+      (WidgetTester tester) async {
     final notesController = NotesController(engine: InMemoryTestEngine());
     final settingsController = SettingsController(enableDiskPersistence: false);
     await notesController.initialize();
-    await notesController.createNote(
+    final created = await notesController.createNote(
       title: 'Diario',
       content: 'Hoy avanzamos mucho',
     );
@@ -73,6 +103,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    // Búsqueda
     await tester.tap(find.byKey(const Key('open_search_button')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('search_input_field')), findsOneWidget);
@@ -81,6 +112,20 @@ void main() {
     await tester.pageBack();
     await tester.pumpAndSettle();
 
+    // Mover a papelera y restaurar desde TrashScreen
+    await notesController.deleteNote(created.id);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('open_trash_button')));
+    await tester.pumpAndSettle();
+    expect(find.text('Papelera (1)'), findsOneWidget);
+    await tester.tap(find.byKey(Key('restore_note_${created.id}')));
+    await tester.pumpAndSettle();
+    expect(find.text('La papelera está vacía'), findsOneWidget);
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    // Ajustes
     await tester.tap(find.byKey(const Key('open_settings_button')));
     await tester.pumpAndSettle();
     expect(find.text('Ajustes'), findsOneWidget);

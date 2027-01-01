@@ -99,7 +99,7 @@ class NoteInfoSheet extends StatelessWidget {
                 },
                 icon: Icon(Icons.delete_outline_rounded, color: p.danger),
                 label: Text(
-                  'Eliminar esta nota',
+                  'Mover a la papelera',
                   style: TextStyle(color: p.danger),
                 ),
                 style: OutlinedButton.styleFrom(

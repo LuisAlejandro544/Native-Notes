@@ -1,5 +1,103 @@
 // Modelos de datos inmutables para la interfaz Flutter de Native Notes.
-// Reflejan el contrato JSON devuelto por el motor nativo en Rust.
+// Reflejan el contrato JSON devuelto por el motor nativo en Rust:
+// notas activas, papelera, tipografías por párrafo y rangos de formato en vivo.
+
+/// Opciones de tipografía disponibles para cada párrafo individual.
+class ParagraphFontOption {
+  const ParagraphFontOption({
+    required this.id,
+    required this.label,
+    required this.description,
+    required this.sample,
+  });
+
+  final String id;
+  final String label;
+  final String description;
+  final String sample;
+
+  static const List<ParagraphFontOption> all = <ParagraphFontOption>[
+    ParagraphFontOption(
+      id: 'sans',
+      label: 'Moderna',
+      description: 'Limpia y equilibrada para notas diarias.',
+      sample: 'Ideas claras y rápidas.',
+    ),
+    ParagraphFontOption(
+      id: 'serif',
+      label: 'Editorial',
+      description: 'Serif contemporánea para títulos y ensayos.',
+      sample: 'Como páginas de un libro impreso.',
+    ),
+    ParagraphFontOption(
+      id: 'lora',
+      label: 'Clásica',
+      description: 'Lectura pausada para párrafos largos.',
+      sample: 'Una pausa serena entre cada línea.',
+    ),
+    ParagraphFontOption(
+      id: 'mono',
+      label: 'Mono',
+      description: 'Espacio fijo ideal para datos y código.',
+      sample: 'const notas = "nativas";',
+    ),
+    ParagraphFontOption(
+      id: 'hand',
+      label: 'Manuscrita',
+      description: 'Trazo cálido estilo libreta personal.',
+      sample: 'Anotación rápida del día.',
+    ),
+  ];
+
+  static ParagraphFontOption byId(String id) {
+    return all.firstWhere(
+      (option) => option.id == id,
+      orElse: () => all.first,
+    );
+  }
+}
+
+/// Tipos de formato en vivo devueltos por el parser Markdown en Rust.
+enum SpanKind {
+  heading1,
+  heading2,
+  heading3,
+  bold,
+  italic,
+  strikethrough,
+  inlineCode,
+  codeBlock,
+  blockquote,
+  bulletList,
+  taskUnchecked,
+  taskChecked,
+  marker,
+}
+
+/// Rango de estilo en unidades UTF-16 alineado con `String` de Dart.
+class FormatSpan {
+  const FormatSpan({
+    required this.start,
+    required this.end,
+    required this.kind,
+  });
+
+  final int start;
+  final int end;
+  final SpanKind kind;
+
+  factory FormatSpan.fromJson(Map<String, dynamic> json) {
+    final kindName = json['kind'] as String? ?? 'marker';
+    return FormatSpan(
+      start: (json['start'] as num?)?.toInt() ?? 0,
+      end: (json['end'] as num?)?.toInt() ?? 0,
+      kind: SpanKind.values.firstWhere(
+        (k) => k.name == kindName,
+        orElse: () => SpanKind.marker,
+      ),
+    );
+  }
+}
 
 /// Representación completa de una nota abierta en el editor.
 class Note {
@@ -10,10 +108,12 @@ class Note {
     required this.pinned,
     required this.createdAt,
     required this.updatedAt,
+    this.deletedAt,
     required this.wordCount,
     required this.charCount,
     required this.lineCount,
     required this.excerpt,
+    this.paragraphFonts = const <int, String>{},
   });
 
   final String id;
@@ -22,15 +122,28 @@ class Note {
   final bool pinned;
   final DateTime createdAt;
   final DateTime updatedAt;
+  final DateTime? deletedAt;
   final int wordCount;
   final int charCount;
   final int lineCount;
   final String excerpt;
+  final Map<int, String> paragraphFonts;
 
   /// Devuelve un título legible cuando el usuario aún no escribió uno.
   String get displayTitle => title.trim().isEmpty ? 'Nota sin título' : title;
 
   factory Note.fromJson(Map<String, dynamic> json) {
+    final rawFonts = json['paragraphFonts'];
+    final parsedFonts = <int, String>{};
+    if (rawFonts is Map) {
+      rawFonts.forEach((key, value) {
+        final idx = int.tryParse(key.toString());
+        if (idx != null && value is String && value != 'sans') {
+          parsedFonts[idx] = value;
+        }
+      });
+    }
+
     return Note(
       id: json['id'] as String? ?? '',
       title: json['title'] as String? ?? '',
@@ -38,14 +151,23 @@ class Note {
       pinned: json['pinned'] as bool? ?? false,
       createdAt: _parseDate(json['createdAt']),
       updatedAt: _parseDate(json['updatedAt']),
+      deletedAt: _parseNullableDate(json['deletedAt']),
       wordCount: (json['wordCount'] as num?)?.toInt() ?? 0,
       charCount: (json['charCount'] as num?)?.toInt() ?? 0,
       lineCount: (json['lineCount'] as num?)?.toInt() ?? 0,
       excerpt: json['excerpt'] as String? ?? '',
+      paragraphFonts: Map<int, String>.unmodifiable(parsedFonts),
     );
   }
 
   Map<String, dynamic> toJson() {
+    final serializedFonts = <String, String>{};
+    paragraphFonts.forEach((key, value) {
+      if (value != 'sans') {
+        serializedFonts[key.toString()] = value;
+      }
+    });
+
     return <String, dynamic>{
       'id': id,
       'title': title,
@@ -53,10 +175,12 @@ class Note {
       'pinned': pinned,
       'createdAt': createdAt.toUtc().toIso8601String(),
       'updatedAt': updatedAt.toUtc().toIso8601String(),
+      if (deletedAt != null) 'deletedAt': deletedAt!.toUtc().toIso8601String(),
       'wordCount': wordCount,
       'charCount': charCount,
       'lineCount': lineCount,
       'excerpt': excerpt,
+      'paragraphFonts': serializedFonts,
     };
   }
 
@@ -68,6 +192,7 @@ class Note {
       pinned: pinned,
       createdAt: createdAt,
       updatedAt: updatedAt,
+      deletedAt: deletedAt,
       wordCount: wordCount,
       charCount: charCount,
       lineCount: lineCount,
@@ -81,10 +206,12 @@ class Note {
     bool? pinned,
     DateTime? createdAt,
     DateTime? updatedAt,
+    DateTime? deletedAt,
     int? wordCount,
     int? charCount,
     int? lineCount,
     String? excerpt,
+    Map<int, String>? paragraphFonts,
   }) {
     return Note(
       id: id ?? this.id,
@@ -93,15 +220,17 @@ class Note {
       pinned: pinned ?? this.pinned,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
+      deletedAt: deletedAt ?? this.deletedAt,
       wordCount: wordCount ?? this.wordCount,
       charCount: charCount ?? this.charCount,
       lineCount: lineCount ?? this.lineCount,
       excerpt: excerpt ?? this.excerpt,
+      paragraphFonts: paragraphFonts ?? this.paragraphFonts,
     );
   }
 }
 
-/// Resumen ligero usado en la biblioteca principal y resultados de búsqueda.
+/// Resumen ligero usado en la biblioteca principal, búsqueda y papelera.
 class NoteSummary {
   const NoteSummary({
     required this.id,
@@ -110,6 +239,7 @@ class NoteSummary {
     required this.pinned,
     required this.createdAt,
     required this.updatedAt,
+    this.deletedAt,
     required this.wordCount,
     required this.charCount,
     required this.lineCount,
@@ -121,6 +251,7 @@ class NoteSummary {
   final bool pinned;
   final DateTime createdAt;
   final DateTime updatedAt;
+  final DateTime? deletedAt;
   final int wordCount;
   final int charCount;
   final int lineCount;
@@ -138,6 +269,7 @@ class NoteSummary {
       pinned: json['pinned'] as bool? ?? false,
       createdAt: _parseDate(json['createdAt']),
       updatedAt: _parseDate(json['updatedAt']),
+      deletedAt: _parseNullableDate(json['deletedAt']),
       wordCount: (json['wordCount'] as num?)?.toInt() ?? 0,
       charCount: (json['charCount'] as num?)?.toInt() ?? 0,
       lineCount: (json['lineCount'] as num?)?.toInt() ?? 0,
@@ -251,4 +383,11 @@ DateTime _parseDate(Object? value) {
     }
   }
   return DateTime.now();
+}
+
+DateTime? _parseNullableDate(Object? value) {
+  if (value is String && value.isNotEmpty) {
+    return DateTime.tryParse(value)?.toLocal();
+  }
+  return null;
 }

@@ -1,9 +1,9 @@
 // Sistema visual editorial papel y tinta para Native Notes.
-// Define paletas cálidas clara y oscura, tipografía con contraste jerárquico
-// y estilos reutilizables para tarjetas, campos de texto y barras.
+// Define paletas cálidas clara y oscura, tipografías por párrafo con Google Fonts
+// y estilos reutilizables para tarjetas, barras y editor en vivo.
 
-import 'package:material_ui/material_ui.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Tokens cromáticos adicionales accesibles desde `Theme.of(context).extension`.
 @immutable
@@ -216,6 +216,47 @@ class AppTheme {
         space: 1,
       ),
     );
+  }
+
+  /// Devuelve el `TextStyle` base correspondiente al ID de tipografía de un párrafo.
+  static TextStyle paragraphTextStyle(
+    String fontId, {
+    required double baseFontSize,
+    required Color color,
+  }) {
+    switch (fontId) {
+      case 'serif':
+        return GoogleFonts.newsreader(
+          fontSize: baseFontSize + 1.0,
+          height: 1.56,
+          color: color,
+        );
+      case 'lora':
+        return GoogleFonts.lora(
+          fontSize: baseFontSize,
+          height: 1.62,
+          color: color,
+        );
+      case 'mono':
+        return GoogleFonts.ibmPlexMono(
+          fontSize: baseFontSize - 1.5,
+          height: 1.55,
+          color: color,
+        );
+      case 'hand':
+        return GoogleFonts.caveat(
+          fontSize: baseFontSize + 4.5,
+          height: 1.38,
+          color: color,
+        );
+      case 'sans':
+      default:
+        return GoogleFonts.dmSans(
+          fontSize: baseFontSize,
+          height: 1.62,
+          color: color,
+        );
+    }
   }
 
   static TextStyle monoCounter(BuildContext context, {Color? color}) {

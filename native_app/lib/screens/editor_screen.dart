@@ -1,6 +1,8 @@
-// Pantalla dedicada de edición en vivo de una nota.
-// Guarda cambios automáticamente en Rust con debounce (350 ms) para evitar
-// pérdidas de texto y calcula palabras, caracteres y líneas en tiempo real.
+// Pantalla dedicada de edición en vivo con:
+// - Formato Markdown en vivo impulsado por el parser en Rust.
+// - Barra de acceso rápido y selector de tipografía independiente por párrafo.
+// - Pila real de Deshacer / Rehacer (texto, formato y cambios de tipografía).
+// - Guardado automático con debounce (350 ms) y envío seguro a la papelera.
 
 import 'dart:async';
 
@@ -8,9 +10,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../models/note.dart';
+import '../services/editor_history.dart';
+import '../services/live_markdown_controller.dart';
 import '../services/notes_controller.dart';
 import '../services/settings_controller.dart';
 import '../theme/app_theme.dart';
+import '../widgets/formatting_toolbar.dart';
 import '../widgets/note_info_sheet.dart';
 
 enum _SaveStatus {
@@ -33,18 +38,26 @@ class EditorScreen extends StatefulWidget {
   State<EditorScreen> createState() => _EditorScreenState();
 }
 
-class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver {
+class _EditorScreenState extends State<EditorScreen>
+    with WidgetsBindingObserver {
   late final TextEditingController _titleController;
-  late final TextEditingController _contentController;
+  late final LiveMarkdownController _contentController;
   late final FocusNode _titleFocusNode;
   late final FocusNode _contentFocusNode;
+  late final EditorHistory _history;
 
   late Note _note;
   late TextStats _stats;
+  late Map<int, String> _paragraphFonts;
+  late String _previousContent;
+
   Timer? _saveDebounce;
   bool _hasUnsavedChanges = false;
   bool _isSavingNow = false;
   bool _isDeleting = false;
+  bool _isApplyingHistory = false;
+  int _parseTicket = 0;
+  int _activeParagraphIndex = 0;
   _SaveStatus _saveStatus = _SaveStatus.saved;
   String? _lastError;
 
@@ -53,29 +66,43 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _note = widget.initialNote;
+    _paragraphFonts = Map<int, String>.from(_note.paragraphFonts);
+    _previousContent = _note.content;
     _stats = TextStats(
       wordCount: _note.wordCount,
       charCount: _note.charCount,
       lineCount: _note.lineCount,
     );
+
     _titleController = TextEditingController(text: _note.title);
-    _contentController = TextEditingController(text: _note.content);
+    _contentController = LiveMarkdownController(text: _note.content);
+    _contentController.updateStyling(paragraphFonts: _paragraphFonts);
     _titleFocusNode = FocusNode();
     _contentFocusNode = FocusNode();
 
-    _titleController.addListener(_onTextChanged);
-    _contentController.addListener(_onTextChanged);
+    _history = EditorHistory(
+      initial: EditorSnapshot(
+        title: _note.title,
+        content: _note.content,
+        paragraphFonts: _paragraphFonts,
+        contentSelectionOffset: _note.content.length,
+      ),
+    );
 
-    if (widget.autoFocusContent) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
+    _titleController.addListener(_onDocumentChanged);
+    _contentController.addListener(_onContentOrSelectionChanged);
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _requestLiveParse(_contentController.text);
+      if (widget.autoFocusContent) {
         if (_note.title.isEmpty) {
           _titleFocusNode.requestFocus();
         } else {
           _contentFocusNode.requestFocus();
         }
-      });
-    }
+      }
+    });
   }
 
   @override
@@ -91,8 +118,8 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _saveDebounce?.cancel();
-    _titleController.removeListener(_onTextChanged);
-    _contentController.removeListener(_onTextChanged);
+    _titleController.removeListener(_onDocumentChanged);
+    _contentController.removeListener(_onContentOrSelectionChanged);
     _titleController.dispose();
     _contentController.dispose();
     _titleFocusNode.dispose();
@@ -100,19 +127,54 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     super.dispose();
   }
 
-  void _onTextChanged() {
+  void _onContentOrSelectionChanged() {
     if (_isDeleting) return;
+    final text = _contentController.text;
+    final selOffset = _contentController.selection.isValid
+        ? _contentController.selection.baseOffset
+        : text.length;
+    final nextParagraph = paragraphIndexAtOffset(text, selOffset);
+
+    if (nextParagraph != _activeParagraphIndex) {
+      setState(() {
+        _activeParagraphIndex = nextParagraph;
+      });
+    }
+
+    if (text != _previousContent) {
+      if (!_isApplyingHistory) {
+        _paragraphFonts = remapParagraphFonts(
+          _previousContent,
+          text,
+          _paragraphFonts,
+        );
+        _contentController.updateStyling(paragraphFonts: _paragraphFonts);
+      }
+      _previousContent = text;
+      _requestLiveParse(text);
+      _onDocumentChanged();
+    }
+  }
+
+  void _onDocumentChanged({bool forceCheckpoint = false}) {
+    if (_isDeleting || _isApplyingHistory) return;
 
     final nextTitle = _titleController.text;
     final nextContent = _contentController.text;
+    final selOffset = _contentController.selection.isValid
+        ? _contentController.selection.baseOffset
+        : nextContent.length;
 
-    if (nextTitle == _note.title &&
-        nextContent == _note.content &&
-        !_hasUnsavedChanges) {
-      return;
-    }
+    _history.push(
+      EditorSnapshot(
+        title: nextTitle,
+        content: nextContent,
+        paragraphFonts: _paragraphFonts,
+        contentSelectionOffset: selOffset,
+      ),
+      forceCheckpoint: forceCheckpoint,
+    );
 
-    // Actualización inmediata en memoria para feedback instantáneo al teclear.
     final quickWords = nextContent.trim().isEmpty
         ? 0
         : nextContent.trim().split(RegExp(r'\s+')).length;
@@ -133,6 +195,117 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     _saveDebounce = Timer(const Duration(milliseconds: 350), _flushSave);
   }
 
+  Future<void> _requestLiveParse(String text) async {
+    final ticket = ++_parseTicket;
+    try {
+      final spans = await context.read<NotesController>().parseMarkdown(text);
+      if (!mounted || ticket != _parseTicket) return;
+      _contentController.updateStyling(
+        spans: spans,
+        paragraphFonts: _paragraphFonts,
+      );
+    } catch (_) {
+      // Si el motor no está disponible momentáneamente, conserva el texto plano.
+    }
+  }
+
+  void _applySnapshot(EditorSnapshot snapshot) {
+    _isApplyingHistory = true;
+    try {
+      _titleController.value = TextEditingValue(
+        text: snapshot.title,
+        selection: TextSelection.collapsed(offset: snapshot.title.length),
+      );
+      _paragraphFonts = Map<int, String>.from(snapshot.paragraphFonts);
+      _previousContent = snapshot.content;
+      final clampedOffset = snapshot.contentSelectionOffset
+          .clamp(0, snapshot.content.length);
+      _contentController.value = TextEditingValue(
+        text: snapshot.content,
+        selection: TextSelection.collapsed(offset: clampedOffset),
+      );
+      _contentController.updateStyling(paragraphFonts: _paragraphFonts);
+      _activeParagraphIndex =
+          paragraphIndexAtOffset(snapshot.content, clampedOffset);
+      _requestLiveParse(snapshot.content);
+
+      final quickWords = snapshot.content.trim().isEmpty
+          ? 0
+          : snapshot.content.trim().split(RegExp(r'\s+')).length;
+      final quickLines =
+          snapshot.content.isEmpty ? 0 : snapshot.content.split('\n').length;
+      setState(() {
+        _hasUnsavedChanges = true;
+        _saveStatus = _SaveStatus.saving;
+        _stats = TextStats(
+          wordCount: quickWords,
+          charCount: snapshot.content.characters.length,
+          lineCount: quickLines,
+        );
+      });
+
+      _saveDebounce?.cancel();
+      _saveDebounce = Timer(const Duration(milliseconds: 350), _flushSave);
+    } finally {
+      _isApplyingHistory = false;
+    }
+  }
+
+  void _handleUndo() {
+    final snapshot = _history.undo();
+    if (snapshot != null) {
+      _applySnapshot(snapshot);
+    }
+  }
+
+  void _handleRedo() {
+    final snapshot = _history.redo();
+    if (snapshot != null) {
+      _applySnapshot(snapshot);
+    }
+  }
+
+  void _handleFormat(FormatAction action) {
+    if (!_contentFocusNode.hasFocus) {
+      _contentFocusNode.requestFocus();
+    }
+    final nextValue = applyMarkdownFormat(_contentController.value, action);
+    _contentController.value = nextValue;
+    _history.push(
+      EditorSnapshot(
+        title: _titleController.text,
+        content: _contentController.text,
+        paragraphFonts: _paragraphFonts,
+        contentSelectionOffset: nextValue.selection.baseOffset,
+      ),
+      forceCheckpoint: true,
+    );
+    setState(() {});
+  }
+
+  void _openFontPicker() {
+    final activeFontId = _paragraphFonts[_activeParagraphIndex] ?? 'sans';
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => ParagraphFontPickerSheet(
+        paragraphNumber: _activeParagraphIndex + 1,
+        selectedFontId: activeFontId,
+        onSelect: (fontId) {
+          setState(() {
+            if (fontId == 'sans') {
+              _paragraphFonts.remove(_activeParagraphIndex);
+            } else {
+              _paragraphFonts[_activeParagraphIndex] = fontId;
+            }
+          });
+          _contentController.updateStyling(paragraphFonts: _paragraphFonts);
+          _onDocumentChanged(forceCheckpoint: true);
+        },
+      ),
+    );
+  }
+
   Future<void> _flushSave() async {
     if (_isDeleting || !_hasUnsavedChanges || _isSavingNow || !mounted) {
       return;
@@ -144,6 +317,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
 
     final titleToSave = _titleController.text;
     final contentToSave = _contentController.text;
+    final fontsToSave = Map<int, String>.from(_paragraphFonts);
 
     try {
       final updated = await controller.saveLiveEdit(
@@ -151,6 +325,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
         title: titleToSave,
         content: contentToSave,
         pinned: _note.pinned,
+        paragraphFonts: fontsToSave,
       );
       if (!mounted) return;
       final stillMatches = _titleController.text == titleToSave &&
@@ -174,7 +349,10 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
       });
     } finally {
       _isSavingNow = false;
-      if (_hasUnsavedChanges && !_isDeleting && mounted && _saveStatus != _SaveStatus.error) {
+      if (_hasUnsavedChanges &&
+          !_isDeleting &&
+          mounted &&
+          _saveStatus != _SaveStatus.error) {
         await _flushSave();
       }
     }
@@ -194,6 +372,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
         title: _titleController.text,
         content: _contentController.text,
         pinned: _note.pinned,
+        paragraphFonts: _paragraphFonts,
       );
       if (!mounted) return;
       setState(() {
@@ -222,18 +401,18 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
       builder: (_) => NoteInfoSheet(
         note: _note,
         stats: _stats,
-        onDelete: _confirmDelete,
+        onDelete: _confirmMoveToTrash,
       ),
     );
   }
 
-  Future<void> _confirmDelete() async {
+  Future<void> _confirmMoveToTrash() async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogCtx) => AlertDialog(
-        title: const Text('Eliminar nota'),
+        title: const Text('Mover a la papelera'),
         content: Text(
-          '¿Seguro que quieres eliminar "${_note.displayTitle}"? Esta acción no se puede deshacer.',
+          '¿Quieres mover "${_note.displayTitle}" a la papelera? Podrás restaurarla cuando quieras.',
         ),
         actions: <Widget>[
           TextButton(
@@ -246,7 +425,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
               backgroundColor: dialogCtx.palette.danger,
               foregroundColor: Colors.white,
             ),
-            child: const Text('Eliminar'),
+            child: const Text('Mover a papelera'),
           ),
         ],
       ),
@@ -263,7 +442,10 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final editorFontSize = context.watch<SettingsController>().settings.editorFontSize;
+    final editorFontSize =
+        context.watch<SettingsController>().settings.editorFontSize;
+    _contentController.updateStyling(baseFontSize: editorFontSize);
+    final activeFontId = _paragraphFonts[_activeParagraphIndex] ?? 'sans';
 
     return PopScope(
       canPop: false,
@@ -282,6 +464,18 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
           title: _SaveBadge(status: _saveStatus),
           actions: <Widget>[
             IconButton(
+              key: const Key('editor_undo_button'),
+              tooltip: 'Deshacer',
+              onPressed: _history.canUndo ? _handleUndo : null,
+              icon: const Icon(Icons.undo_rounded),
+            ),
+            IconButton(
+              key: const Key('editor_redo_button'),
+              tooltip: 'Rehacer',
+              onPressed: _history.canRedo ? _handleRedo : null,
+              icon: const Icon(Icons.redo_rounded),
+            ),
+            IconButton(
               tooltip: _note.pinned ? 'Desfijar nota' : 'Fijar nota',
               onPressed: _togglePin,
               icon: Icon(
@@ -296,7 +490,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
               onPressed: _openInfoSheet,
               icon: const Icon(Icons.info_outline_rounded),
             ),
-            const SizedBox(width: 4),
+            const SizedBox(width: 2),
           ],
         ),
         body: Column(
@@ -316,74 +510,74 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
               ),
             Divider(color: p.border),
             Expanded(
-              child: SafeArea(
-                top: false,
-                bottom: false,
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(20, 20, 20, 48),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: <Widget>[
-                      TextField(
-                        key: const Key('editor_title_field'),
-                        controller: _titleController,
-                        focusNode: _titleFocusNode,
-                        textInputAction: TextInputAction.next,
-                        textCapitalization: TextCapitalization.sentences,
-                        maxLines: null,
-                        style: AppTheme.editorTitle(context),
-                        decoration: InputDecoration(
-                          hintText: 'Título de la nota',
-                          hintStyle: AppTheme.editorTitle(context).copyWith(
-                            color: p.mutedInk.withValues(alpha: 0.55),
-                          ),
-                          border: InputBorder.none,
-                          isDense: true,
-                          contentPadding: EdgeInsets.zero,
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(20, 20, 20, 48),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    TextField(
+                      key: const Key('editor_title_field'),
+                      controller: _titleController,
+                      focusNode: _titleFocusNode,
+                      textInputAction: TextInputAction.next,
+                      textCapitalization: TextCapitalization.sentences,
+                      maxLines: null,
+                      style: AppTheme.editorTitle(context),
+                      decoration: InputDecoration(
+                        hintText: 'Título de la nota',
+                        hintStyle: AppTheme.editorTitle(context).copyWith(
+                          color: p.mutedInk.withValues(alpha: 0.55),
                         ),
-                        onSubmitted: (_) => _contentFocusNode.requestFocus(),
+                        border: InputBorder.none,
+                        isDense: true,
+                        contentPadding: EdgeInsets.zero,
                       ),
-                      const SizedBox(height: 12),
-                      Container(
-                        height: 1,
-                        color: p.border.withValues(alpha: 0.7),
-                      ),
-                      const SizedBox(height: 16),
-                      TextField(
-                        key: const Key('editor_content_field'),
-                        controller: _contentController,
-                        focusNode: _contentFocusNode,
-                        keyboardType: TextInputType.multiline,
-                        textCapitalization: TextCapitalization.sentences,
-                        maxLines: null,
-                        minLines: 14,
-                        style: AppTheme.editorBody(context, editorFontSize),
-                        decoration: InputDecoration(
-                          hintText: 'Escribe aquí tus ideas…',
-                          hintStyle:
-                              AppTheme.editorBody(context, editorFontSize)
-                                  .copyWith(
-                            color: p.mutedInk.withValues(alpha: 0.55),
-                          ),
-                          border: InputBorder.none,
-                          isDense: true,
-                          contentPadding: EdgeInsets.zero,
+                      onSubmitted: (_) => _contentFocusNode.requestFocus(),
+                    ),
+                    const SizedBox(height: 12),
+                    Container(
+                      height: 1,
+                      color: p.border.withValues(alpha: 0.7),
+                    ),
+                    const SizedBox(height: 16),
+                    TextField(
+                      key: const Key('editor_content_field'),
+                      controller: _contentController,
+                      focusNode: _contentFocusNode,
+                      keyboardType: TextInputType.multiline,
+                      textCapitalization: TextCapitalization.sentences,
+                      maxLines: null,
+                      minLines: 14,
+                      style: AppTheme.editorBody(context, editorFontSize),
+                      decoration: InputDecoration(
+                        hintText: 'Escribe aquí tus ideas…',
+                        hintStyle:
+                            AppTheme.editorBody(context, editorFontSize)
+                                .copyWith(
+                          color: p.mutedInk.withValues(alpha: 0.55),
                         ),
+                        border: InputBorder.none,
+                        isDense: true,
+                        contentPadding: EdgeInsets.zero,
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
             ),
-            Divider(color: p.border),
+            FormattingToolbar(
+              activeFontId: activeFontId,
+              onFormat: _handleFormat,
+              onPickFont: _openFontPicker,
+            ),
             SafeArea(
               top: false,
               child: Container(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 20,
-                  vertical: 10,
+                  vertical: 8,
                 ),
-                color: p.surfaceSoft.withValues(alpha: 0.55),
+                color: p.surfaceSoft.withValues(alpha: 0.6),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: <Widget>[
@@ -392,7 +586,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
                       style: AppTheme.monoCounter(context),
                     ),
                     Text(
-                      '${_stats.lineCount} ${_stats.lineCount == 1 ? 'línea' : 'líneas'}',
+                      'Párrafo ${_activeParagraphIndex + 1} · ${_stats.lineCount} ${_stats.lineCount == 1 ? 'línea' : 'líneas'}',
                       style: AppTheme.monoCounter(context),
                     ),
                   ],

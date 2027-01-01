@@ -1,6 +1,6 @@
-// Controlador reactivo de notas para toda la app.
+// Controlador reactivo de notas activas y papelera.
 // Coordina la carga desde Rust, filtros, búsqueda, creación, edición en vivo,
-// fijado y eliminación, manteniendo la interfaz sincronizada en tiempo real.
+// tipografías por párrafo, fijado, papelera y restauración.
 
 import 'package:flutter/foundation.dart';
 
@@ -13,6 +13,7 @@ class NotesController extends ChangeNotifier {
   final NotesEngine _engine;
 
   List<NoteSummary> _notes = <NoteSummary>[];
+  List<NoteSummary> _trash = <NoteSummary>[];
   NotesFilter _activeFilter = NotesFilter.all;
   bool _isLoading = false;
   String? _errorMessage;
@@ -20,6 +21,7 @@ class NotesController extends ChangeNotifier {
   String _storagePath = '';
 
   List<NoteSummary> get allNotes => List<NoteSummary>.unmodifiable(_notes);
+  List<NoteSummary> get trashNotes => List<NoteSummary>.unmodifiable(_trash);
   NotesFilter get activeFilter => _activeFilter;
   bool get isLoading => _isLoading;
   String? get errorMessage => _errorMessage;
@@ -30,8 +32,8 @@ class NotesController extends ChangeNotifier {
       _notes.fold<int>(0, (sum, note) => sum + note.wordCount);
 
   int get pinnedCount => _notes.where((note) => note.pinned).length;
+  int get trashCount => _trash.length;
 
-  /// Notas filtradas según la pestaña activa en la biblioteca principal.
   List<NoteSummary> get visibleNotes {
     switch (_activeFilter) {
       case NotesFilter.all:
@@ -45,7 +47,6 @@ class NotesController extends ChangeNotifier {
     }
   }
 
-  /// Carga inicial de metadatos del motor Rust y biblioteca de notas.
   Future<void> initialize() async {
     _isLoading = true;
     _errorMessage = null;
@@ -56,10 +57,12 @@ class NotesController extends ChangeNotifier {
         _engine.getEngineVersion(),
         _engine.getStoragePath(),
         _engine.listNotes(),
+        _engine.listTrash(),
       ]);
       _engineVersion = results[0] as String;
       _storagePath = results[1] as String;
       _notes = results[2] as List<NoteSummary>;
+      _trash = results[3] as List<NoteSummary>;
     } catch (error) {
       _errorMessage = error.toString();
     } finally {
@@ -68,11 +71,15 @@ class NotesController extends ChangeNotifier {
     }
   }
 
-  /// Recarga la lista completa desde el motor Rust.
   Future<void> refreshNotes() async {
     try {
       _errorMessage = null;
-      _notes = await _engine.listNotes();
+      final results = await Future.wait<List<NoteSummary>>(<Future<List<NoteSummary>>>[
+        _engine.listNotes(),
+        _engine.listTrash(),
+      ]);
+      _notes = results[0];
+      _trash = results[1];
       notifyListeners();
     } catch (error) {
       _errorMessage = error.toString();
@@ -88,7 +95,6 @@ class NotesController extends ChangeNotifier {
 
   Future<Note> getNote(String id) => _engine.getNote(id);
 
-  /// Crea una nueva nota en disco y la inserta al inicio de la lista.
   Future<Note> createNote({String title = '', String content = ''}) async {
     final created = await _engine.createNote(title: title, content: content);
     _upsertSummary(created.toSummary());
@@ -96,25 +102,25 @@ class NotesController extends ChangeNotifier {
     return created;
   }
 
-  /// Persiste una edición en vivo y mantiene el resumen actualizado en memoria.
   Future<Note> saveLiveEdit({
     required String id,
     required String title,
     required String content,
     bool? pinned,
+    Map<int, String>? paragraphFonts,
   }) async {
     final updated = await _engine.updateNote(
       id: id,
       title: title,
       content: content,
       pinned: pinned,
+      paragraphFonts: paragraphFonts,
     );
     _upsertSummary(updated.toSummary());
     notifyListeners();
     return updated;
   }
 
-  /// Alterna el estado fijado de una nota existente.
   Future<void> togglePin(NoteSummary summary) async {
     final full = await _engine.getNote(summary.id);
     await saveLiveEdit(
@@ -122,14 +128,40 @@ class NotesController extends ChangeNotifier {
       title: full.title,
       content: full.content,
       pinned: !full.pinned,
+      paragraphFonts: full.paragraphFonts,
     );
   }
 
-  /// Elimina una nota del disco y de la lista reactiva.
+  /// Envía la nota a la papelera de reciclaje sin borrarla definitivamente.
   Future<void> deleteNote(String id) async {
-    await _engine.deleteNote(id);
+    await _engine.trashNote(id);
     _notes = _notes.where((n) => n.id != id).toList();
+    _trash = await _engine.listTrash();
     notifyListeners();
+  }
+
+  /// Restaura una nota desde la papelera a la biblioteca activa.
+  Future<Note> restoreNote(String id) async {
+    final restored = await _engine.restoreNote(id);
+    _trash = _trash.where((n) => n.id != id).toList();
+    _upsertSummary(restored.toSummary());
+    notifyListeners();
+    return restored;
+  }
+
+  /// Elimina definitivamente una nota de la papelera.
+  Future<void> permanentlyDeleteNote(String id) async {
+    await _engine.permanentlyDeleteNote(id);
+    _trash = _trash.where((n) => n.id != id).toList();
+    notifyListeners();
+  }
+
+  /// Vacía por completo la papelera.
+  Future<int> emptyTrash() async {
+    final removed = await _engine.emptyTrash();
+    _trash = <NoteSummary>[];
+    notifyListeners();
+    return removed;
   }
 
   Future<List<NoteSummary>> searchNotes(String query) {
@@ -138,6 +170,10 @@ class NotesController extends ChangeNotifier {
 
   Future<TextStats> computeStats(String content) {
     return _engine.computeStats(content);
+  }
+
+  Future<List<FormatSpan>> parseMarkdown(String content) {
+    return _engine.parseMarkdown(content);
   }
 
   void _upsertSummary(NoteSummary summary) {

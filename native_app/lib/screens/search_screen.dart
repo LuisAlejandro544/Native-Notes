@@ -151,8 +151,25 @@ class _SearchScreenState extends State<SearchScreen> {
                           await _runSearch(_queryController.text);
                         },
                         onDelete: () async {
-                          await context.read<NotesController>().deleteNote(note.id);
+                          final controller = context.read<NotesController>();
+                          final messenger = ScaffoldMessenger.of(context);
+                          await controller.deleteNote(note.id);
                           await _runSearch(_queryController.text);
+                          if (!mounted) return;
+                          messenger.showSnackBar(
+                            SnackBar(
+                              content: Text('"${note.displayTitle}" movida a la papelera.'),
+                              action: SnackBarAction(
+                                label: 'Deshacer',
+                                onPressed: () async {
+                                  await controller.restoreNote(note.id);
+                                  if (mounted) {
+                                    await _runSearch(_queryController.text);
+                                  }
+                                },
+                              ),
+                            ),
+                          );
                         },
                       );
                     },

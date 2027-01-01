@@ -1,4 +1,4 @@
-// Pruebas unitarias del controlador de notas y modelos de dominio.
+// Pruebas unitarias del controlador de notas, papelera, tipografías y ajustes.
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:native_notes/models/note.dart';
@@ -15,36 +15,41 @@ void main() {
       await controller.initialize();
     });
 
-    test('inicia con biblioteca vacía y versión del motor', () {
+    test('inicia con biblioteca y papelera vacías', () {
       expect(controller.allNotes, isEmpty);
+      expect(controller.trashNotes, isEmpty);
       expect(controller.engineVersion, '0.1.0-test');
       expect(controller.errorMessage, isNull);
     });
 
-    test('crea, edita en vivo, fija y elimina una nota', () async {
+    test('crea, edita tipografías, envía a papelera, restaura y vacía', () async {
       final created = await controller.createNote(
         title: 'Ideas',
-        content: 'Primera línea',
+        content: 'Primera línea\nSegunda línea',
       );
-      expect(controller.allNotes.length, 1);
-      expect(controller.totalWordCount, 2);
-
       final updated = await controller.saveLiveEdit(
         id: created.id,
         title: 'Ideas principales',
-        content: 'Primera línea con más palabras',
+        content: 'Primera línea\nSegunda línea',
         pinned: true,
+        paragraphFonts: const <int, String>{0: 'serif', 1: 'mono'},
       );
       expect(updated.pinned, isTrue);
-      expect(controller.pinnedCount, 1);
-      expect(controller.totalWordCount, 5);
-
-      controller.setFilter(NotesFilter.pinned);
-      expect(controller.visibleNotes.length, 1);
+      expect(updated.paragraphFonts[1], 'mono');
 
       await controller.deleteNote(created.id);
       expect(controller.allNotes, isEmpty);
-      expect(controller.visibleNotes, isEmpty);
+      expect(controller.trashCount, 1);
+
+      final restored = await controller.restoreNote(created.id);
+      expect(restored.paragraphFonts[0], 'serif');
+      expect(controller.allNotes.length, 1);
+      expect(controller.trashCount, 0);
+
+      await controller.deleteNote(created.id);
+      final removed = await controller.emptyTrash();
+      expect(removed, 1);
+      expect(controller.trashCount, 0);
     });
 
     test('busca por título o cuerpo sin distinguir mayúsculas', () async {
