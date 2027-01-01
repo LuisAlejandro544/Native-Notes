@@ -4,6 +4,7 @@
 // 2. Rangos `FormatSpan` calculados por el parser Markdown en Rust.
 // Nunca oculta caracteres, garantizando alineación exacta del cursor en Android.
 
+import 'package:flutter/foundation.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -24,13 +25,14 @@ class LiveMarkdownController extends TextEditingController {
     List<FormatSpan>? spans,
     Map<int, String>? paragraphFonts,
     double? baseFontSize,
+    bool notify = true,
   }) {
     var changed = false;
     if (spans != null) {
       _spans = spans;
       changed = true;
     }
-    if (paragraphFonts != null) {
+    if (paragraphFonts != null && !mapEquals(_paragraphFonts, paragraphFonts)) {
       _paragraphFonts = Map<int, String>.from(paragraphFonts);
       changed = true;
     }
@@ -38,7 +40,7 @@ class LiveMarkdownController extends TextEditingController {
       _baseFontSize = baseFontSize;
       changed = true;
     }
-    if (changed) {
+    if (changed && notify) {
       notifyListeners();
     }
   }

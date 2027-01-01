@@ -142,11 +142,16 @@ Map<int, String> remapParagraphFonts(
   final remapped = <int, String>{};
 
   if (delta > 0) {
+    final atParagraphStart =
+        diffPos == 0 || oldText.codeUnitAt(diffPos - 1) == 0x0A;
     oldFonts.forEach((index, fontId) {
-      if (index <= editedParagraph) {
-        remapped[index] = fontId;
-      } else {
+      final shouldShift = atParagraphStart
+          ? index >= editedParagraph
+          : index > editedParagraph;
+      if (shouldShift) {
         remapped[index + delta] = fontId;
+      } else {
+        remapped[index] = fontId;
       }
     });
   } else {

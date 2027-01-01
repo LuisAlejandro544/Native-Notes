@@ -142,15 +142,19 @@ class _EditorScreenState extends State<EditorScreen>
     }
 
     if (text != _previousContent) {
+      final oldContent = _previousContent;
+      _previousContent = text;
       if (!_isApplyingHistory) {
         _paragraphFonts = remapParagraphFonts(
-          _previousContent,
+          oldContent,
           text,
           _paragraphFonts,
         );
-        _contentController.updateStyling(paragraphFonts: _paragraphFonts);
+        _contentController.updateStyling(
+          paragraphFonts: _paragraphFonts,
+          notify: false,
+        );
       }
-      _previousContent = text;
       _requestLiveParse(text);
       _onDocumentChanged();
     }
@@ -444,7 +448,7 @@ class _EditorScreenState extends State<EditorScreen>
     final p = context.palette;
     final editorFontSize =
         context.watch<SettingsController>().settings.editorFontSize;
-    _contentController.updateStyling(baseFontSize: editorFontSize);
+    _contentController.updateStyling(baseFontSize: editorFontSize, notify: false);
     final activeFontId = _paragraphFonts[_activeParagraphIndex] ?? 'sans';
 
     return PopScope(

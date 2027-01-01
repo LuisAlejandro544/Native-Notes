@@ -118,7 +118,7 @@ jobs:
         run: |
           flutter pub get
           flutter analyze
-          flutter test --reporter expanded
+          flutter test --reporter expanded --timeout 30s
 
       - name: Build Android release APK (32-bit + 64-bit ARM)
         working-directory: native_app
