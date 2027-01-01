@@ -103,6 +103,17 @@ pub struct FormatSpan {
     pub kind: SpanKind,
 }
 
+
+/// Carga inicial agrupada devuelta por `nn_bootstrap` en una sola llamada FFI.
+/// Evita abrir múltiples isolates y consultar disco varias veces al arrancar.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct BootstrapPayload {
+    pub engine_version: String,
+    pub notes: Vec<NoteSummary>,
+    pub trash: Vec<NoteSummary>,
+}
+
 /// Envoltorio estándar para respuestas FFI hacia Dart.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

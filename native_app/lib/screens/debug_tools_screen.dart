@@ -1,7 +1,7 @@
-// Pantalla dedicada de Herramientas de depuración.
-// Muestra los tiempos reales de arranque medidos entre Android, Flutter y Rust,
-// el desglose por fase, historial de los últimos arranques y botón para copiar
-// el reporte completo al portapapeles.
+// Pantalla de Herramientas de depuración accesible desde Ajustes.
+// Muestra el desglose real del arranque en tres segmentos exactos
+// (Android, motor Flutter y app hasta primer frame), más el tiempo hasta que
+// los datos y el bootstrap de Rust quedan listos (TTFD).
 
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
@@ -56,7 +56,7 @@ class DebugToolsScreen extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
                     Text(
-                      'Última apertura real',
+                      'Última apertura real (primer frame)',
                       style: AppTheme.monoCounter(context),
                     ),
                     const SizedBox(height: 6),
@@ -86,15 +86,33 @@ class DebugToolsScreen extends StatelessWidget {
                       ),
                       const SizedBox(height: 10),
                     ],
+                    if (latest.flutterEngineInitMs != null) ...<Widget>[
+                      _MetricRow(
+                        color: p.mutedInk,
+                        label: 'Motor Flutter (actividad → main)',
+                        value: '${latest.flutterEngineInitMs} ms',
+                      ),
+                      const SizedBox(height: 10),
+                    ],
                     _MetricRow(
                       color: p.saved,
-                      label: 'Flutter (main → primer frame)',
+                      label: 'App (main → primer frame)',
                       value: '${latest.firstFrameMs} ms',
                     ),
+                    if (latest.dataReadyMs != null) ...<Widget>[
+                      const SizedBox(height: 10),
+                      Divider(color: p.border),
+                      const SizedBox(height: 10),
+                      _MetricRow(
+                        color: p.accent,
+                        label: 'Datos listos (TTFD)',
+                        value: '${latest.dataReadyMs} ms',
+                      ),
+                    ],
                     const SizedBox(height: 10),
                     _MetricRow(
                       color: p.ink,
-                      label: 'Motor Rust (init + notas + papelera)',
+                      label: 'Motor Rust (bootstrap)',
                       value: '${latest.rustInitMs} ms',
                     ),
                     const SizedBox(height: 10),
@@ -219,9 +237,11 @@ class DebugToolsScreen extends StatelessWidget {
                                 ),
                                 const SizedBox(height: 2),
                                 Text(
-                                  history[i].androidProcessMs != null
-                                      ? 'Android ${history[i].androidProcessMs} ms · Rust ${history[i].rustInitMs} ms'
-                                      : 'Flutter ${history[i].firstFrameMs} ms · Rust ${history[i].rustInitMs} ms',
+                                  history[i].flutterEngineInitMs != null
+                                      ? 'Motor ${history[i].flutterEngineInitMs} ms · Rust ${history[i].rustInitMs} ms'
+                                      : history[i].androidProcessMs != null
+                                          ? 'Android ${history[i].androidProcessMs} ms · Rust ${history[i].rustInitMs} ms'
+                                          : 'App ${history[i].firstFrameMs} ms · Rust ${history[i].rustInitMs} ms',
                                   style: AppTheme.monoCounter(context),
                                 ),
                               ],
@@ -257,8 +277,8 @@ class _PhaseBreakdownBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.palette;
     final android = (report.androidProcessMs ?? 0).clamp(0, 100000);
-    final flutter = report.firstFrameMs.clamp(1, 100000);
-
+    final engine = (report.flutterEngineInitMs ?? 0).clamp(0, 100000);
+    final app = report.firstFrameMs.clamp(1, 100000);
     return ClipRRect(
       borderRadius: BorderRadius.circular(6),
       child: SizedBox(
@@ -270,8 +290,13 @@ class _PhaseBreakdownBar extends StatelessWidget {
                 flex: android,
                 child: Container(color: p.accent),
               ),
+            if (engine > 0)
+              Expanded(
+                flex: engine,
+                child: Container(color: p.mutedInk),
+              ),
             Expanded(
-              flex: flutter,
+              flex: app,
               child: Container(color: p.saved),
             ),
           ],

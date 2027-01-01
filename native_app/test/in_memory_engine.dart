@@ -10,6 +10,16 @@ class InMemoryTestEngine implements NotesEngine {
   int _counter = 0;
 
   @override
+  Future<BootstrapResult> bootstrap() async {
+    return BootstrapResult(
+      engineVersion: await getEngineVersion(),
+      storagePath: await getStoragePath(),
+      notes: await listNotes(),
+      trash: await listTrash(),
+    );
+  }
+
+  @override
   Future<String> getEngineVersion() async => '0.1.0-test';
 
   @override

@@ -1,7 +1,8 @@
 // Servicio de medición real de tiempos de arranque de Native Notes.
 // Combina la marca de inicio del proceso de Android (vía MethodChannel nativo
 // usando `Process.getStartElapsedRealtime()`) con cronómetros reales en Dart
-// para ajustes, motor Rust y primer fotograma dibujado.
+// para separar: Android (proceso -> actividad), motor Flutter (actividad -> main),
+// primer fotograma visible (TTID) y carga completa de ajustes + Rust (TTFD).
 
 import 'dart:convert';
 import 'dart:io';
@@ -21,6 +22,8 @@ class StartupReport {
     required this.notesCount,
     required this.engineVersion,
     this.androidProcessMs,
+    this.flutterEngineInitMs,
+    this.dataReadyMs,
     this.androidSdkInt,
     this.deviceLabel,
     this.primaryAbi,
@@ -36,6 +39,13 @@ class StartupReport {
 
   /// Milisegundos desde que Android creó el proceso hasta `MainActivity.onCreate`.
   final int? androidProcessMs;
+
+  /// Milisegundos entre `MainActivity.onCreate` y la entrada a `main()` de Dart.
+  final int? flutterEngineInitMs;
+
+  /// Tiempo total (TTFD) hasta que ajustes y el bootstrap de Rust terminan de cargar.
+  final int? dataReadyMs;
+
   final int? androidSdkInt;
   final String? deviceLabel;
   final String? primaryAbi;
@@ -47,18 +57,48 @@ class StartupReport {
     return '$totalMs ms';
   }
 
+  StartupReport copyWith({
+    int? settingsLoadMs,
+    int? rustInitMs,
+    int? notesCount,
+    String? engineVersion,
+    int? dataReadyMs,
+  }) {
+    return StartupReport(
+      recordedAt: recordedAt,
+      settingsLoadMs: settingsLoadMs ?? this.settingsLoadMs,
+      rustInitMs: rustInitMs ?? this.rustInitMs,
+      firstFrameMs: firstFrameMs,
+      totalMs: totalMs,
+      notesCount: notesCount ?? this.notesCount,
+      engineVersion: engineVersion ?? this.engineVersion,
+      androidProcessMs: androidProcessMs,
+      flutterEngineInitMs: flutterEngineInitMs,
+      dataReadyMs: dataReadyMs ?? this.dataReadyMs,
+      androidSdkInt: androidSdkInt,
+      deviceLabel: deviceLabel,
+      primaryAbi: primaryAbi,
+    );
+  }
+
   /// Genera un resumen listo para copiar y compartir.
   String toShareableText() {
     final buf = StringBuffer()
       ..writeln('Reporte de arranque — Native Notes')
-      ..writeln('Total real: $formattedTotal');
+      ..writeln('Primer frame visible (TTID): $formattedTotal');
+    if (dataReadyMs != null) {
+      buf.writeln('Datos listos (TTFD): $dataReadyMs ms');
+    }
     if (androidProcessMs != null) {
       buf.writeln('Android (proceso -> actividad): $androidProcessMs ms');
     }
+    if (flutterEngineInitMs != null) {
+      buf.writeln('Motor Flutter (actividad -> main): $flutterEngineInitMs ms');
+    }
     buf
-      ..writeln('Flutter (main -> primer fotograma): $firstFrameMs ms')
+      ..writeln('App (main -> primer fotograma): $firstFrameMs ms')
+      ..writeln('Motor Rust (bootstrap): $rustInitMs ms')
       ..writeln('Carga de ajustes: $settingsLoadMs ms')
-      ..writeln('Motor Rust (init + notas + papelera): $rustInitMs ms')
       ..writeln('Notas cargadas: $notesCount')
       ..writeln('Motor Rust: v$engineVersion');
     if (deviceLabel != null && deviceLabel!.isNotEmpty) {
@@ -83,6 +123,9 @@ class StartupReport {
       'notesCount': notesCount,
       'engineVersion': engineVersion,
       if (androidProcessMs != null) 'androidProcessMs': androidProcessMs,
+      if (flutterEngineInitMs != null)
+        'flutterEngineInitMs': flutterEngineInitMs,
+      if (dataReadyMs != null) 'dataReadyMs': dataReadyMs,
       if (androidSdkInt != null) 'androidSdkInt': androidSdkInt,
       if (deviceLabel != null) 'deviceLabel': deviceLabel,
       if (primaryAbi != null) 'primaryAbi': primaryAbi,
@@ -91,8 +134,9 @@ class StartupReport {
 
   factory StartupReport.fromJson(Map<String, dynamic> json) {
     return StartupReport(
-      recordedAt: DateTime.tryParse(json['recordedAt'] as String? ?? '')?.toLocal() ??
-          DateTime.now(),
+      recordedAt:
+          DateTime.tryParse(json['recordedAt'] as String? ?? '')?.toLocal() ??
+              DateTime.now(),
       settingsLoadMs: (json['settingsLoadMs'] as num?)?.toInt() ?? 0,
       rustInitMs: (json['rustInitMs'] as num?)?.toInt() ?? 0,
       firstFrameMs: (json['firstFrameMs'] as num?)?.toInt() ?? 0,
@@ -100,6 +144,8 @@ class StartupReport {
       notesCount: (json['notesCount'] as num?)?.toInt() ?? 0,
       engineVersion: json['engineVersion'] as String? ?? '—',
       androidProcessMs: (json['androidProcessMs'] as num?)?.toInt(),
+      flutterEngineInitMs: (json['flutterEngineInitMs'] as num?)?.toInt(),
+      dataReadyMs: (json['dataReadyMs'] as num?)?.toInt(),
       androidSdkInt: (json['androidSdkInt'] as num?)?.toInt(),
       deviceLabel: json['deviceLabel'] as String?,
       primaryAbi: json['primaryAbi'] as String?,
@@ -121,8 +167,9 @@ class StartupMetricsService extends ChangeNotifier {
   int _rustInitMs = 0;
   int _notesCount = 0;
   String _engineVersion = '—';
+  int? _dataReadyFromMainMs;
   bool _captured = false;
-
+  bool _dataReady = false;
   StartupReport? _latest;
   List<StartupReport> _history = <StartupReport>[];
 
@@ -149,17 +196,17 @@ class StartupMetricsService extends ChangeNotifier {
     _engineVersion = engineVersion;
   }
 
-  /// Carga historial previo y registra el arranque actual al dibujarse el primer frame.
+  /// Carga historial previo y registra el primer fotograma visible (TTID).
   Future<void> captureFirstFrame() async {
     if (_captured) return;
     _captured = true;
-    _mainStopwatch.stop();
     final firstFrameMs = _mainStopwatch.elapsedMilliseconds;
 
     await _loadHistory();
 
     int? androidProcessMs;
     int? totalFromProcessMs;
+    int? flutterEngineInitMs;
     int? androidSdkInt;
     String? deviceLabel;
     String? primaryAbi;
@@ -177,6 +224,10 @@ class StartupMetricsService extends ChangeNotifier {
         if (processToNow != null && processToNow >= firstFrameMs) {
           totalFromProcessMs = processToNow;
         }
+        if (androidProcessMs != null && totalFromProcessMs != null) {
+          final gap = totalFromProcessMs - androidProcessMs - firstFrameMs;
+          flutterEngineInitMs = gap > 0 ? gap : 0;
+        }
         androidSdkInt = (raw['sdkInt'] as num?)?.toInt();
         deviceLabel = raw['deviceLabel'] as String?;
         primaryAbi = raw['primaryAbi'] as String?;
@@ -187,25 +238,91 @@ class StartupMetricsService extends ChangeNotifier {
       // Conservamos al menos las métricas reales de Dart y Rust.
     }
 
+    final totalMs = totalFromProcessMs ??
+        (androidProcessMs != null
+            ? androidProcessMs + firstFrameMs
+            : firstFrameMs);
+
+    final preDataReady = _dataReadyFromMainMs;
+    final int? dataReadyMs = preDataReady != null
+        ? _computeDataReadyTotal(
+            totalMs: totalMs,
+            firstFrameMs: firstFrameMs,
+            dataReadyFromMainMs: preDataReady,
+          )
+        : null;
+
     final report = StartupReport(
       recordedAt: DateTime.now(),
       settingsLoadMs: _settingsLoadMs,
       rustInitMs: _rustInitMs,
       firstFrameMs: firstFrameMs,
-      totalMs: totalFromProcessMs ??
-          (androidProcessMs != null ? androidProcessMs + firstFrameMs : firstFrameMs),
+      totalMs: totalMs,
       notesCount: _notesCount,
       engineVersion: _engineVersion,
       androidProcessMs: androidProcessMs,
+      flutterEngineInitMs: flutterEngineInitMs,
+      dataReadyMs: dataReadyMs,
       androidSdkInt: androidSdkInt,
       deviceLabel: deviceLabel,
       primaryAbi: primaryAbi,
     );
 
     _latest = report;
-    _history = <StartupReport>[report, ..._history].take(_maxHistoryItems).toList();
+    _history =
+        <StartupReport>[report, ..._history].take(_maxHistoryItems).toList();
     notifyListeners();
     await _saveHistory();
+  }
+
+  /// Actualiza el reporte actual cuando ajustes y el bootstrap Rust finalizan (TTFD).
+  Future<void> markDataReady({
+    required int notesCount,
+    required String engineVersion,
+  }) async {
+    if (_dataReady) return;
+    _dataReady = true;
+    _notesCount = notesCount;
+    _engineVersion = engineVersion;
+    _dataReadyFromMainMs = _mainStopwatch.elapsedMilliseconds;
+    _mainStopwatch.stop();
+
+    final current = _latest;
+    if (current == null) {
+      // Si los datos terminaron antes que el MethodChannel del primer frame,
+      // `captureFirstFrame()` aplicará `_dataReadyFromMainMs` al crear el reporte.
+      return;
+    }
+
+    final updated = current.copyWith(
+      settingsLoadMs: _settingsLoadMs,
+      rustInitMs: _rustInitMs,
+      notesCount: _notesCount,
+      engineVersion: _engineVersion,
+      dataReadyMs: _computeDataReadyTotal(
+        totalMs: current.totalMs,
+        firstFrameMs: current.firstFrameMs,
+        dataReadyFromMainMs: _dataReadyFromMainMs!,
+      ),
+    );
+    _latest = updated;
+    if (_history.isNotEmpty) {
+      _history = <StartupReport>[updated, ..._history.skip(1)];
+    } else {
+      _history = <StartupReport>[updated];
+    }
+    notifyListeners();
+    await _saveHistory();
+  }
+
+  int _computeDataReadyTotal({
+    required int totalMs,
+    required int firstFrameMs,
+    required int dataReadyFromMainMs,
+  }) {
+    final preMainOffset = totalMs - firstFrameMs;
+    final candidate = preMainOffset + dataReadyFromMainMs;
+    return candidate >= 0 ? candidate : totalMs;
   }
 
   /// Permite precargar un reporte en pruebas de interfaz.

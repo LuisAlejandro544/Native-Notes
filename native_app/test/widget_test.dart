@@ -3,7 +3,6 @@
 // - Navegar a búsqueda, papelera y ajustes.
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:native_notes/main.dart';
 import 'package:native_notes/services/notes_controller.dart';
@@ -13,10 +12,6 @@ import 'package:native_notes/services/startup_metrics.dart';
 import 'in_memory_engine.dart';
 
 void main() {
-  setUpAll(() {
-    GoogleFonts.config.allowRuntimeFetching = false;
-  });
-
   testWidgets(
       'flujo principal: crear nota, formato rápido, tipografía por párrafo y undo/redo',
       (WidgetTester tester) async {
@@ -202,6 +197,8 @@ void main() {
           notesCount: 3,
           engineVersion: '0.1.0-test',
           androidProcessMs: 190,
+          flutterEngineInitMs: 120,
+          dataReadyMs: 395,
           androidSdkInt: 34,
           deviceLabel: 'DemoPhone',
           primaryAbi: 'arm64-v8a',
@@ -231,6 +228,8 @@ void main() {
     expect(find.text('Herramientas de depuración'), findsOneWidget);
     expect(find.text('340 ms'), findsAtLeastNWidgets(1));
     expect(find.text('190 ms'), findsOneWidget);
+    expect(find.text('120 ms'), findsOneWidget);
+    expect(find.text('395 ms'), findsOneWidget);
     expect(find.text('32 ms'), findsOneWidget);
     expect(find.byKey(const Key('copy_startup_report_button')), findsOneWidget);
   });

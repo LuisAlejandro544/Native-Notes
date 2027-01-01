@@ -1,6 +1,9 @@
 // Punto de entrada de la aplicación móvil Native Notes (Flutter + Rust).
-// Inicia la medición real de arranque, carga preferencias y motor Rust,
-// y lanza la pantalla principal de biblioteca de notas.
+// Arranca la interfaz de inmediato sin bloquear `runApp()` en disco ni FFI,
+// y registra por separado el primer fotograma visible (TTID) y el momento en
+// que los ajustes y el motor Rust terminan de cargar (TTFD).
+
+import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -12,13 +15,42 @@ import 'services/settings_controller.dart';
 import 'services/startup_metrics.dart';
 import 'theme/app_theme.dart';
 
-Future<void> main() async {
+void main() {
   final startupMetrics = StartupMetricsService()..startMainClock();
   WidgetsFlutterBinding.ensureInitialized();
 
   final settingsController = SettingsController();
   final notesController = NotesController(engine: RustNotesEngine());
 
+  // Lanzamos la UI inmediatamente para reducir el tiempo hasta el primer frame.
+  runApp(
+    NativeNotesApp(
+      notesController: notesController,
+      settingsController: settingsController,
+      startupMetrics: startupMetrics,
+    ),
+  );
+
+  // Capturamos el primer fotograma visible (TTID) en cuanto Flutter pinta.
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    unawaited(startupMetrics.captureFirstFrame());
+  });
+
+  // Cargamos ajustes y el bootstrap único de Rust en paralelo sin bloquear el UI.
+  unawaited(
+    _loadInitialData(
+      settingsController: settingsController,
+      notesController: notesController,
+      startupMetrics: startupMetrics,
+    ),
+  );
+}
+
+Future<void> _loadInitialData({
+  required SettingsController settingsController,
+  required NotesController notesController,
+  required StartupMetricsService startupMetrics,
+}) async {
   final settingsWatch = Stopwatch()..start();
   final rustWatch = Stopwatch()..start();
 
@@ -37,17 +69,10 @@ Future<void> main() async {
     }),
   ]);
 
-  runApp(
-    NativeNotesApp(
-      notesController: notesController,
-      settingsController: settingsController,
-      startupMetrics: startupMetrics,
-    ),
+  await startupMetrics.markDataReady(
+    notesCount: notesController.allNotes.length,
+    engineVersion: notesController.engineVersion,
   );
-
-  WidgetsBinding.instance.addPostFrameCallback((_) {
-    startupMetrics.captureFirstFrame();
-  });
 }
 
 class NativeNotesApp extends StatelessWidget {
@@ -66,7 +91,6 @@ class NativeNotesApp extends StatelessWidget {
   Widget build(BuildContext context) {
     final metrics =
         startupMetrics ?? StartupMetricsService(enableDiskPersistence: false);
-
     return MultiProvider(
       providers: [
         ChangeNotifierProvider<NotesController>.value(value: notesController),

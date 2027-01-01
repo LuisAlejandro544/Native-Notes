@@ -53,16 +53,13 @@ class NotesController extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final results = await Future.wait<dynamic>(<Future<dynamic>>[
-        _engine.getEngineVersion(),
-        _engine.getStoragePath(),
-        _engine.listNotes(),
-        _engine.listTrash(),
-      ]);
-      _engineVersion = results[0] as String;
-      _storagePath = results[1] as String;
-      _notes = results[2] as List<NoteSummary>;
-      _trash = results[3] as List<NoteSummary>;
+      // Una sola llamada `bootstrap()` abre el worker Rust una única vez y trae
+      // versión, ruta, notas activas y papelera en un solo viaje FFI.
+      final boot = await _engine.bootstrap();
+      _engineVersion = boot.engineVersion;
+      _storagePath = boot.storagePath;
+      _notes = boot.notes;
+      _trash = boot.trash;
     } catch (error) {
       _errorMessage = error.toString();
     } finally {

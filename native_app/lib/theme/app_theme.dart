@@ -2,7 +2,6 @@
 // Define paletas cálidas clara y oscura, tipografías por párrafo con Google Fonts
 // y estilos reutilizables para tarjetas, barras y editor en vivo.
 
-import 'package:google_fonts/google_fonts.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Tokens cromáticos adicionales accesibles desde `Theme.of(context).extension`.
@@ -111,6 +110,12 @@ extension PaperPaletteContext on BuildContext {
 class AppTheme {
   AppTheme._();
 
+  static const String fontSans = 'DM Sans';
+  static const String fontSerif = 'Newsreader';
+  static const String fontLora = 'Lora';
+  static const String fontMono = 'IBM Plex Mono';
+  static const String fontHand = 'Caveat';
+
   static ThemeData light() => _build(Brightness.light, PaperPalette.light);
   static ThemeData dark() => _build(Brightness.dark, PaperPalette.dark);
 
@@ -137,12 +142,14 @@ class AppTheme {
         ? ThemeData.light().textTheme
         : ThemeData.dark().textTheme;
 
-    final bodyTextTheme = GoogleFonts.dmSansTextTheme(baseText).apply(
+    final bodyTextTheme = baseText.apply(
+      fontFamily: fontSans,
       bodyColor: p.ink,
       displayColor: p.ink,
     );
 
-    final serifDisplay = GoogleFonts.newsreader(
+    final serifDisplay = TextStyle(
+      fontFamily: fontSerif,
       color: p.ink,
       fontWeight: FontWeight.w600,
       letterSpacing: -0.4,
@@ -226,32 +233,37 @@ class AppTheme {
   }) {
     switch (fontId) {
       case 'serif':
-        return GoogleFonts.newsreader(
+        return TextStyle(
+          fontFamily: fontSerif,
           fontSize: baseFontSize + 1.0,
           height: 1.56,
           color: color,
         );
       case 'lora':
-        return GoogleFonts.lora(
+        return TextStyle(
+          fontFamily: fontLora,
           fontSize: baseFontSize,
           height: 1.62,
           color: color,
         );
       case 'mono':
-        return GoogleFonts.ibmPlexMono(
+        return TextStyle(
+          fontFamily: fontMono,
           fontSize: baseFontSize - 1.5,
           height: 1.55,
           color: color,
         );
       case 'hand':
-        return GoogleFonts.caveat(
+        return TextStyle(
+          fontFamily: fontHand,
           fontSize: baseFontSize + 4.5,
           height: 1.38,
           color: color,
         );
       case 'sans':
       default:
-        return GoogleFonts.dmSans(
+        return TextStyle(
+          fontFamily: fontSans,
           fontSize: baseFontSize,
           height: 1.62,
           color: color,
@@ -260,7 +272,8 @@ class AppTheme {
   }
 
   static TextStyle monoCounter(BuildContext context, {Color? color}) {
-    return GoogleFonts.ibmPlexMono(
+    return TextStyle(
+      fontFamily: fontMono,
       fontSize: 12,
       fontWeight: FontWeight.w500,
       color: color ?? context.palette.mutedInk,
@@ -269,7 +282,8 @@ class AppTheme {
   }
 
   static TextStyle editorTitle(BuildContext context) {
-    return GoogleFonts.newsreader(
+    return TextStyle(
+      fontFamily: fontSerif,
       fontSize: 28,
       fontWeight: FontWeight.w600,
       height: 1.2,
@@ -279,7 +293,8 @@ class AppTheme {
   }
 
   static TextStyle editorBody(BuildContext context, double fontSize) {
-    return GoogleFonts.dmSans(
+    return TextStyle(
+      fontFamily: fontSans,
       fontSize: fontSize,
       fontWeight: FontWeight.w400,
       height: 1.62,

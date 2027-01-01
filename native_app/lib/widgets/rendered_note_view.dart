@@ -4,7 +4,6 @@
 // conservando la tipografía individual de cada párrafo y permitiendo marcar
 // casillas de tarea directamente con un toque.
 
-import 'package:google_fonts/google_fonts.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../models/note.dart';
@@ -117,7 +116,8 @@ class RenderedNoteView extends StatelessWidget {
             scrollDirection: Axis.horizontal,
             child: SelectableText(
               codeText,
-              style: GoogleFonts.ibmPlexMono(
+              style: TextStyle(
+                fontFamily: AppTheme.fontMono,
                 fontSize: (baseFontSize - 2.0).clamp(12.0, 20.0),
                 height: 1.55,
                 color: p.ink,
@@ -433,7 +433,8 @@ class RenderedNoteView extends StatelessWidget {
           color: p.mutedInk,
         );
       case SpanKind.inlineCode:
-        return GoogleFonts.ibmPlexMono(
+        return TextStyle(
+                fontFamily: AppTheme.fontMono,
           fontSize: (baseFontSize - 1.5).clamp(12.0, 22.0),
           color: p.accent,
           backgroundColor: p.accentSoft.withValues(alpha: 0.78),

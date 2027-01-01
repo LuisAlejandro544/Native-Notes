@@ -1,7 +1,8 @@
 // Actividad principal de Android para Native Notes.
 // Expone el canal `com.nativenotes.app/startup_metrics` para reportar el tiempo
 // real transcurrido desde que Android creó el proceso (`Process.getStartElapsedRealtime`)
-// hasta la apertura de la actividad y el primer fotograma de Flutter.
+// hasta `MainActivity.onCreate` y el primer fotograma de Flutter.
+
 package __PACKAGE_NAME__
 
 import android.os.Build
@@ -33,11 +34,23 @@ class MainActivity : FlutterActivity() {
                 } else {
                     activityCreateElapsedMs
                 }
+                // Evita duplicar la marca cuando `Build.MODEL` ya la incluye (ej. "TECNO KL5").
+                val manufacturer = Build.MANUFACTURER.trim()
+                val model = Build.MODEL.trim()
+                val deviceLabel = if (
+                    manufacturer.isNotEmpty() &&
+                    model.startsWith(manufacturer, ignoreCase = true)
+                ) {
+                    model
+                } else {
+                    "$manufacturer $model".trim()
+                }
                 val data = hashMapOf<String, Any>(
                     "processToActivityMs" to (activityCreateElapsedMs - processStart).coerceAtLeast(0L),
+                    "activityToNowMs" to (now - activityCreateElapsedMs).coerceAtLeast(0L),
                     "processToNowMs" to (now - processStart).coerceAtLeast(0L),
                     "sdkInt" to Build.VERSION.SDK_INT,
-                    "deviceLabel" to "${Build.MANUFACTURER} ${Build.MODEL}".trim(),
+                    "deviceLabel" to deviceLabel,
                     "primaryAbi" to (Build.SUPPORTED_ABIS.firstOrNull() ?: "unknown"),
                 )
                 result.success(data)

@@ -10,7 +10,7 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use serde::Serialize;
 
 use crate::markdown_parser::parse_markdown_spans;
-use crate::models::ApiResponse;
+use crate::models::{ApiResponse, BootstrapPayload};
 use crate::storage;
 use crate::text_engine::compute_stats;
 use crate::ENGINE_VERSION;
@@ -64,6 +64,26 @@ fn parse_paragraph_fonts(json_str: &str) -> Result<Option<BTreeMap<usize, String
         }
     }
     Ok(Some(parsed))
+}
+
+
+/// Carga versión del motor, notas activas y papelera en una sola llamada FFI.
+/// Reduce el coste de arranque eliminando llamadas paralelas e isolates extra.
+#[no_mangle]
+pub unsafe extern "C" fn nn_bootstrap(storage_dir: *const c_char) -> *mut c_char {
+    guard(|| {
+        let res = (|| {
+            let dir = read_c_str(storage_dir, "storage_dir")?;
+            let notes = storage::list_notes(dir).map_err(|e| e.to_string())?;
+            let trash = storage::list_trash(dir).map_err(|e| e.to_string())?;
+            Ok(BootstrapPayload {
+                engine_version: ENGINE_VERSION.to_string(),
+                notes,
+                trash,
+            })
+        })();
+        respond(res)
+    })
 }
 
 #[no_mangle]

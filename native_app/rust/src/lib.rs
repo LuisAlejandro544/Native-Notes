@@ -159,6 +159,15 @@ mod tests {
             let list_trash_json = CStr::from_ptr(list_trash_ptr).to_str().unwrap().to_string();
             super::ffi::nn_free_string(list_trash_ptr);
             assert!(list_trash_json.contains("Desde FFI"));
+
+            let boot_ptr = super::ffi::nn_bootstrap(c_dir.as_ptr());
+            let boot_json = CStr::from_ptr(boot_ptr).to_str().unwrap().to_string();
+            super::ffi::nn_free_string(boot_ptr);
+            let boot_val: serde_json::Value = serde_json::from_str(&boot_json).unwrap();
+            assert_eq!(boot_val["ok"], true);
+            assert_eq!(boot_val["data"]["engineVersion"], ENGINE_VERSION);
+            assert_eq!(boot_val["data"]["notes"].as_array().unwrap().len(), 0);
+            assert_eq!(boot_val["data"]["trash"].as_array().unwrap().len(), 1);
         }
 
         let _ = fs::remove_dir_all(&dir);

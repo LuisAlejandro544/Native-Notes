@@ -28,3 +28,5 @@ Resumen técnico de alta densidad para retomar el desarrollo con precisión.
 - Estética editorial **papel y tinta** (crema `#F5F1E8`, tinta `#1F1C18`, acento terracota `#B5482A`; modo oscuro cálido `#161412`).
 - Múltiples pantallas separadas con navegación clara (`HomeScreen`, `EditorScreen`, `SearchScreen`, `TrashScreen`, `SettingsScreen`) y hojas modales (`NoteInfoSheet`, `ParagraphFontPickerSheet`).
 - Nunca ocultar caracteres de sintaxis Markdown en el `TextField` para evitar saltos de cursor en teclados Android.
+
+- **Arranque optimizado**: `nn_bootstrap(storage_dir)` carga versión, notas activas y papelera en una sola llamada FFI mediante un único `_RustWorker` (Isolate persistente que abre `libnative_notes_core.so` una sola vez), `runApp()` no espera a disco/FFI (TTID y TTFD medidos por separado en `StartupMetricsService`), y las 5 familias tipográficas OFL 1.1 (`DM Sans`, `Newsreader`, `Lora`, `IBM Plex Mono`, `Caveat`) están empaquetadas localmente en `native_app/assets/fonts/`.

@@ -5,7 +5,6 @@
 // Nunca oculta caracteres, garantizando alineación exacta del cursor en Android.
 
 import 'package:flutter/foundation.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../models/note.dart';
@@ -158,13 +157,15 @@ class LiveMarkdownController extends TextEditingController {
           color: p.mutedInk,
         );
       case SpanKind.inlineCode:
-        return GoogleFonts.ibmPlexMono(
+        return TextStyle(
+          fontFamily: AppTheme.fontMono,
           fontSize: _baseFontSize - 1.5,
           color: p.accent,
           backgroundColor: p.accentSoft.withValues(alpha: 0.75),
         );
       case SpanKind.codeBlock:
-        return GoogleFonts.ibmPlexMono(
+        return TextStyle(
+          fontFamily: AppTheme.fontMono,
           fontSize: _baseFontSize - 1.5,
           color: p.ink,
           backgroundColor: p.surfaceSoft,
