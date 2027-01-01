@@ -18,6 +18,7 @@ Editor de notas nativo para Android construido con **Flutter + Dart + Rust**, si
 
 - **Biblioteca de notas** con vista de **lista y cuadrícula**, filtros (*Todas*, *Fijadas*, *Recientes*) y menú rápido por tarjeta.
 - **Editor en vivo con formato Rust** (`#`, `##`, `###`, `**negrita**`, `*cursiva*`, `~~tachado~~`, `` `código` ``, citas `>`, listas `-`, casillas `- [ ]` / `- [x]`, bloques de código ```` ``` ````) alineado en índices UTF-16 para no mover el cursor.
+- **Modo Lectura / Renderizado** alternable con un botón en la barra superior (oculta `#`, `**`, `~~`, `` ` ``, etc., respeta la tipografía de cada párrafo y permite marcar casillas `- [ ]` directamente).
 - **Barra de acceso rápido cómoda** encima del teclado para aplicar formato con un toque.
 - **Tipografía independiente por párrafo** (*Moderna*, *Editorial*, *Clásica*, *Mono*, *Manuscrita*) con vista previa en vivo y ajuste automático de índices al insertar o borrar líneas.
 - **Deshacer / Rehacer** con agrupación inteligente de tecleo, aplicable a texto, formato y tipografías.

@@ -37,6 +37,12 @@ class InMemoryTestEngine implements NotesEngine {
       spans.add(FormatSpan(start: m.start + 2, end: m.end - 2, kind: SpanKind.bold));
       spans.add(FormatSpan(start: m.end - 2, end: m.end, kind: SpanKind.marker));
     }
+    final strikeRegex = RegExp(r'~~(.+?)~~');
+    for (final m in strikeRegex.allMatches(content)) {
+      spans.add(FormatSpan(start: m.start, end: m.start + 2, kind: SpanKind.marker));
+      spans.add(FormatSpan(start: m.start + 2, end: m.end - 2, kind: SpanKind.strikethrough));
+      spans.add(FormatSpan(start: m.end - 2, end: m.end, kind: SpanKind.marker));
+    }
     return spans;
   }
 

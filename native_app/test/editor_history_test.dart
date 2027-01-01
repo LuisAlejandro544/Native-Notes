@@ -130,4 +130,18 @@ void main() {
       expect(plain.text, 'Mi idea');
     });
   });
+
+  group('toggleTaskAtLine', () {
+    test('alterna casilla pendiente y completada en la línea indicada', () {
+      const sample = '# Plan\n- [ ] Comprar papel\n- [x] Revisar notas';
+      final checked = toggleTaskAtLine(sample, 1);
+      expect(checked, '# Plan\n- [x] Comprar papel\n- [x] Revisar notas');
+
+      final unchecked = toggleTaskAtLine(checked, 2);
+      expect(unchecked, '# Plan\n- [x] Comprar papel\n- [ ] Revisar notas');
+
+      // No modifica líneas que no son tareas.
+      expect(toggleTaskAtLine(sample, 0), sample);
+    });
+  });
 }

@@ -20,7 +20,7 @@ Hoja de ruta incremental para evolucionar Native Notes hacia una experiencia nat
 - [ ] Carpetas y subcarpetas de notas.
 - [ ] Etiquetas (`#etiqueta`) indexadas por Rust con filtrado rápido.
 - [ ] Exportar e importar notas en formato `.md` plano y respaldo `.zip`.
-- [ ] Toggle táctil para marcar/desmarcar casillas `- [ ]` directamente en el editor.
+- [x] Modo Lectura / Renderizado nativo con botón para alternar y casillas `- [ ]` interactivas.
 
 ## Fase 4 — Conocimiento conectado
 - [ ] Enlaces internos `[[Otra nota]]` con autocompletado rápido.

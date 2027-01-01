@@ -320,3 +320,28 @@ int _countNewlines(String text) {
   }
   return count;
 }
+
+/// Alterna una casilla de tarea Markdown (`- [ ] ` <-> `- [x] `) en el índice
+/// de línea indicado (0-based). Si la línea no es una tarea, devuelve el texto igual.
+String toggleTaskAtLine(String text, int lineIndex) {
+  final lines = text.split('\n');
+  if (lineIndex < 0 || lineIndex >= lines.length) {
+    return text;
+  }
+
+  final raw = lines[lineIndex];
+  final hasCr = raw.endsWith('\r');
+  final line = hasCr ? raw.substring(0, raw.length - 1) : raw;
+
+  String updatedLine;
+  if (line.startsWith('- [ ] ')) {
+    updatedLine = '- [x] ${line.substring(6)}';
+  } else if (line.startsWith('- [x] ') || line.startsWith('- [X] ')) {
+    updatedLine = '- [ ] ${line.substring(6)}';
+  } else {
+    return text;
+  }
+
+  lines[lineIndex] = hasCr ? '$updatedLine\r' : updatedLine;
+  return lines.join('\n');
+}

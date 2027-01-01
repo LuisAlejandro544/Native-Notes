@@ -17,6 +17,7 @@ import '../services/settings_controller.dart';
 import '../theme/app_theme.dart';
 import '../widgets/formatting_toolbar.dart';
 import '../widgets/note_info_sheet.dart';
+import '../widgets/rendered_note_view.dart';
 
 enum _SaveStatus {
   saved,
@@ -57,6 +58,7 @@ class _EditorScreenState extends State<EditorScreen>
   bool _isDeleting = false;
   bool _isApplyingHistory = false;
   bool _forceNextCheckpoint = false;
+  bool _isRenderedMode = false;
   int _parseTicket = 0;
   int _activeParagraphIndex = 0;
   _SaveStatus _saveStatus = _SaveStatus.saved;
@@ -211,6 +213,9 @@ class _EditorScreenState extends State<EditorScreen>
         spans: spans,
         paragraphFonts: _paragraphFonts,
       );
+      if (_isRenderedMode) {
+        setState(() {});
+      }
     } catch (_) {
       // Si el motor no está disponible momentáneamente, conserva el texto plano.
     }
@@ -388,6 +393,38 @@ class _EditorScreenState extends State<EditorScreen>
     }
   }
 
+  Future<void> _toggleRenderMode() async {
+    final nextMode = !_isRenderedMode;
+    if (nextMode) {
+      FocusScope.of(context).unfocus();
+      await _flushSave();
+      await _requestLiveParse(_contentController.text);
+    }
+    if (!mounted) return;
+    setState(() {
+      _isRenderedMode = nextMode;
+    });
+    if (!nextMode) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _contentFocusNode.requestFocus();
+      });
+    }
+  }
+
+  void _toggleTaskInRenderedMode(int lineIndex) {
+    final updated = toggleTaskAtLine(_contentController.text, lineIndex);
+    if (updated == _contentController.text) return;
+    _forceNextCheckpoint = true;
+    _contentController.value = TextEditingValue(
+      text: updated,
+      selection: TextSelection.collapsed(
+        offset: _contentController.selection.isValid
+            ? _contentController.selection.baseOffset.clamp(0, updated.length)
+            : updated.length,
+      ),
+    );
+  }
+
   Future<void> _handleBackAndSave() async {
     await _flushSave();
     if (!mounted) return;
@@ -455,39 +492,83 @@ class _EditorScreenState extends State<EditorScreen>
       },
       child: Scaffold(
         appBar: AppBar(
+          titleSpacing: 0,
           leading: IconButton(
             tooltip: 'Volver a notas',
             onPressed: _handleBackAndSave,
             icon: const Icon(Icons.arrow_back_rounded),
           ),
-          title: _SaveBadge(status: _saveStatus),
+          title: _isRenderedMode
+              ? Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Icon(
+                      Icons.menu_book_rounded,
+                      size: 16,
+                      color: p.accent,
+                    ),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(
+                        'Lectura',
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
+                          color: p.accent,
+                        ),
+                      ),
+                    ),
+                  ],
+                )
+              : _SaveBadge(status: _saveStatus),
           actions: <Widget>[
+            if (!_isRenderedMode) ...<Widget>[
+              IconButton(
+                key: const Key('editor_undo_button'),
+                tooltip: 'Deshacer',
+                visualDensity: VisualDensity.compact,
+                onPressed: _history.canUndo ? _handleUndo : null,
+                icon: const Icon(Icons.undo_rounded, size: 22),
+              ),
+              IconButton(
+                key: const Key('editor_redo_button'),
+                tooltip: 'Rehacer',
+                visualDensity: VisualDensity.compact,
+                onPressed: _history.canRedo ? _handleRedo : null,
+                icon: const Icon(Icons.redo_rounded, size: 22),
+              ),
+            ],
             IconButton(
-              key: const Key('editor_undo_button'),
-              tooltip: 'Deshacer',
-              onPressed: _history.canUndo ? _handleUndo : null,
-              icon: const Icon(Icons.undo_rounded),
-            ),
-            IconButton(
-              key: const Key('editor_redo_button'),
-              tooltip: 'Rehacer',
-              onPressed: _history.canRedo ? _handleRedo : null,
-              icon: const Icon(Icons.redo_rounded),
+              key: const Key('editor_toggle_render_button'),
+              tooltip: _isRenderedMode ? 'Modo edición' : 'Modo lectura',
+              visualDensity: VisualDensity.compact,
+              onPressed: _toggleRenderMode,
+              icon: Icon(
+                _isRenderedMode
+                    ? Icons.edit_outlined
+                    : Icons.menu_book_rounded,
+                size: 21,
+                color: _isRenderedMode ? p.accent : p.ink,
+              ),
             ),
             IconButton(
               tooltip: _note.pinned ? 'Desfijar nota' : 'Fijar nota',
+              visualDensity: VisualDensity.compact,
               onPressed: _togglePin,
               icon: Icon(
                 _note.pinned
                     ? Icons.push_pin_rounded
                     : Icons.push_pin_outlined,
+                size: 21,
                 color: _note.pinned ? p.accent : p.ink,
               ),
             ),
             IconButton(
               tooltip: 'Detalles de la nota',
+              visualDensity: VisualDensity.compact,
               onPressed: _openInfoSheet,
-              icon: const Icon(Icons.info_outline_rounded),
+              icon: const Icon(Icons.info_outline_rounded, size: 21),
             ),
             const SizedBox(width: 2),
           ],
@@ -509,66 +590,79 @@ class _EditorScreenState extends State<EditorScreen>
               ),
             Divider(color: p.border),
             Expanded(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(20, 20, 20, 48),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: <Widget>[
-                    TextField(
-                      key: const Key('editor_title_field'),
-                      controller: _titleController,
-                      focusNode: _titleFocusNode,
-                      textInputAction: TextInputAction.next,
-                      textCapitalization: TextCapitalization.sentences,
-                      maxLines: null,
-                      style: AppTheme.editorTitle(context),
-                      decoration: InputDecoration(
-                        hintText: 'Título de la nota',
-                        hintStyle: AppTheme.editorTitle(context).copyWith(
-                          color: p.mutedInk.withValues(alpha: 0.55),
-                        ),
-                        border: InputBorder.none,
-                        isDense: true,
-                        contentPadding: EdgeInsets.zero,
+              child: _isRenderedMode
+                  ? RenderedNoteView(
+                      title: _titleController.text,
+                      content: _contentController.text,
+                      spans: _contentController.spans,
+                      paragraphFonts: _paragraphFonts,
+                      baseFontSize: editorFontSize,
+                      onToggleTask: _toggleTaskInRenderedMode,
+                      onRequestEdit: _toggleRenderMode,
+                    )
+                  : SingleChildScrollView(
+                      padding: const EdgeInsets.fromLTRB(20, 20, 20, 48),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: <Widget>[
+                          TextField(
+                            key: const Key('editor_title_field'),
+                            controller: _titleController,
+                            focusNode: _titleFocusNode,
+                            textInputAction: TextInputAction.next,
+                            textCapitalization: TextCapitalization.sentences,
+                            maxLines: null,
+                            style: AppTheme.editorTitle(context),
+                            decoration: InputDecoration(
+                              hintText: 'Título de la nota',
+                              hintStyle:
+                                  AppTheme.editorTitle(context).copyWith(
+                                color: p.mutedInk.withValues(alpha: 0.55),
+                              ),
+                              border: InputBorder.none,
+                              isDense: true,
+                              contentPadding: EdgeInsets.zero,
+                            ),
+                            onSubmitted: (_) =>
+                                _contentFocusNode.requestFocus(),
+                          ),
+                          const SizedBox(height: 12),
+                          Container(
+                            height: 1,
+                            color: p.border.withValues(alpha: 0.7),
+                          ),
+                          const SizedBox(height: 16),
+                          TextField(
+                            key: const Key('editor_content_field'),
+                            controller: _contentController,
+                            focusNode: _contentFocusNode,
+                            keyboardType: TextInputType.multiline,
+                            textCapitalization: TextCapitalization.sentences,
+                            maxLines: null,
+                            minLines: 14,
+                            style: AppTheme.editorBody(context, editorFontSize),
+                            decoration: InputDecoration(
+                              hintText: 'Escribe aquí tus ideas…',
+                              hintStyle:
+                                  AppTheme.editorBody(context, editorFontSize)
+                                      .copyWith(
+                                color: p.mutedInk.withValues(alpha: 0.55),
+                              ),
+                              border: InputBorder.none,
+                              isDense: true,
+                              contentPadding: EdgeInsets.zero,
+                            ),
+                          ),
+                        ],
                       ),
-                      onSubmitted: (_) => _contentFocusNode.requestFocus(),
                     ),
-                    const SizedBox(height: 12),
-                    Container(
-                      height: 1,
-                      color: p.border.withValues(alpha: 0.7),
-                    ),
-                    const SizedBox(height: 16),
-                    TextField(
-                      key: const Key('editor_content_field'),
-                      controller: _contentController,
-                      focusNode: _contentFocusNode,
-                      keyboardType: TextInputType.multiline,
-                      textCapitalization: TextCapitalization.sentences,
-                      maxLines: null,
-                      minLines: 14,
-                      style: AppTheme.editorBody(context, editorFontSize),
-                      decoration: InputDecoration(
-                        hintText: 'Escribe aquí tus ideas…',
-                        hintStyle:
-                            AppTheme.editorBody(context, editorFontSize)
-                                .copyWith(
-                          color: p.mutedInk.withValues(alpha: 0.55),
-                        ),
-                        border: InputBorder.none,
-                        isDense: true,
-                        contentPadding: EdgeInsets.zero,
-                      ),
-                    ),
-                  ],
-                ),
+            ),
+            if (!_isRenderedMode)
+              FormattingToolbar(
+                activeFontId: activeFontId,
+                onFormat: _handleFormat,
+                onPickFont: _openFontPicker,
               ),
-            ),
-            FormattingToolbar(
-              activeFontId: activeFontId,
-              onFormat: _handleFormat,
-              onPickFont: _openFontPicker,
-            ),
             SafeArea(
               top: false,
               child: Container(
@@ -585,7 +679,7 @@ class _EditorScreenState extends State<EditorScreen>
                       style: AppTheme.monoCounter(context),
                     ),
                     Text(
-                      'Párrafo ${_activeParagraphIndex + 1} · ${_stats.lineCount} ${_stats.lineCount == 1 ? 'línea' : 'líneas'}',
+                      _isRenderedMode ? 'Modo lectura' : 'Párrafo ${_activeParagraphIndex + 1} · ${_stats.lineCount} ${_stats.lineCount == 1 ? 'línea' : 'líneas'}',
                       style: AppTheme.monoCounter(context),
                     ),
                   ],
@@ -631,12 +725,15 @@ class _SaveBadge extends StatelessWidget {
       children: <Widget>[
         Icon(icon, size: 16, color: color),
         const SizedBox(width: 6),
-        Text(
-          label,
-          style: TextStyle(
-            fontSize: 13.5,
-            fontWeight: FontWeight.w600,
-            color: color,
+        Flexible(
+          child: Text(
+            label,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: color,
+            ),
           ),
         ),
       ],

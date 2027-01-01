@@ -21,6 +21,8 @@ class LiveMarkdownController extends TextEditingController {
   Map<int, String> get paragraphFonts =>
       Map<int, String>.unmodifiable(_paragraphFonts);
 
+  List<FormatSpan> get spans => List<FormatSpan>.unmodifiable(_spans);
+
   void updateStyling({
     List<FormatSpan>? spans,
     Map<int, String>? paragraphFonts,

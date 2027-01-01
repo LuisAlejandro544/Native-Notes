@@ -38,7 +38,8 @@ Native-Notes/
     │       ├── note_card.dart            # Tarjeta reutilizable de nota
     │       ├── empty_notes_state.dart    # Estado vacío reutilizable
     │       ├── note_info_sheet.dart      # Hoja modal con métricas y metadatos
-    │       └── formatting_toolbar.dart   # Barra de formato rápido y selector de fuente por párrafo
+    │       ├── formatting_toolbar.dart   # Barra de formato rápido y selector de fuente por párrafo
+    │       └── rendered_note_view.dart   # Vista renderizada (lectura) con casillas interactivas
     ├── rust/
     │   ├── Cargo.toml               # Crate `native_notes_core` (`cdylib` + `rlib`)
     │   └── src/

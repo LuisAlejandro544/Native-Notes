@@ -136,4 +136,53 @@ void main() {
     );
     expect(find.text('Rust core v0.1.0-test'), findsOneWidget);
   });
+
+  testWidgets('alterna modo renderizado (lectura) y permite marcar tareas',
+      (WidgetTester tester) async {
+    final notesController = NotesController(engine: InMemoryTestEngine());
+    final settingsController = SettingsController(enableDiskPersistence: false);
+    await notesController.initialize();
+    final created = await notesController.createNote(
+      title: 'Checklist',
+      content: '# Encabezado\n~~tachado~~ normal\n- [ ] Tarea pendiente',
+    );
+
+    await tester.pumpWidget(
+      NativeNotesApp(
+        notesController: notesController,
+        settingsController: settingsController,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Checklist'));
+    await tester.pumpAndSettle();
+
+    // Activar modo lectura / renderizado.
+    await tester.tap(find.byKey(const Key('editor_toggle_render_button')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('rendered_note_view')), findsOneWidget);
+    expect(find.text('Lectura'), findsOneWidget);
+    expect(find.text('Modo lectura'), findsOneWidget);
+    expect(find.text('# Encabezado'), findsNothing);
+    expect(find.text('~~tachado~~'), findsNothing);
+    expect(find.byIcon(Icons.check_box_outline_blank_rounded), findsOneWidget);
+
+    // Tocar la casilla para marcarla como completada.
+    await tester.tap(find.byKey(const Key('rendered_task_2')));
+    await tester.pump(const Duration(milliseconds: 450));
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.check_box_rounded), findsOneWidget);
+
+    // Volver al modo edición y confirmar que el Markdown real se actualizó.
+    await tester.tap(find.byKey(const Key('editor_toggle_render_button')));
+    await tester.pumpAndSettle();
+    final text = tester
+        .widget<TextField>(find.byKey(const Key('editor_content_field')))
+        .controller!
+        .text;
+    expect(text, contains('- [x] Tarea pendiente'));
+    expect(created.id, isNotEmpty);
+  });
 }
