@@ -165,7 +165,7 @@ mod tests {
             super::ffi::nn_free_string(boot_ptr);
             let boot_val: serde_json::Value = serde_json::from_str(&boot_json).unwrap();
             assert_eq!(boot_val["ok"], true);
-            assert_eq!(boot_val["data"]["engineVersion"], ENGINE_VERSION);
+            assert_eq!(boot_val["data"]["engineVersion"], super::ENGINE_VERSION);
             assert_eq!(boot_val["data"]["notes"].as_array().unwrap().len(), 0);
             assert_eq!(boot_val["data"]["trash"].as_array().unwrap().len(), 1);
         }
