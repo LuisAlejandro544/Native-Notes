@@ -56,6 +56,7 @@ class _EditorScreenState extends State<EditorScreen>
   bool _isSavingNow = false;
   bool _isDeleting = false;
   bool _isApplyingHistory = false;
+  bool _forceNextCheckpoint = false;
   int _parseTicket = 0;
   int _activeParagraphIndex = 0;
   _SaveStatus _saveStatus = _SaveStatus.saved;
@@ -169,6 +170,8 @@ class _EditorScreenState extends State<EditorScreen>
         ? _contentController.selection.baseOffset
         : nextContent.length;
 
+    final shouldForce = forceCheckpoint || _forceNextCheckpoint;
+    _forceNextCheckpoint = false;
     _history.push(
       EditorSnapshot(
         title: nextTitle,
@@ -176,7 +179,7 @@ class _EditorScreenState extends State<EditorScreen>
         paragraphFonts: _paragraphFonts,
         contentSelectionOffset: selOffset,
       ),
-      forceCheckpoint: forceCheckpoint,
+      forceCheckpoint: shouldForce,
     );
 
     final quickWords = nextContent.trim().isEmpty
@@ -274,16 +277,8 @@ class _EditorScreenState extends State<EditorScreen>
       _contentFocusNode.requestFocus();
     }
     final nextValue = applyMarkdownFormat(_contentController.value, action);
+    _forceNextCheckpoint = true;
     _contentController.value = nextValue;
-    _history.push(
-      EditorSnapshot(
-        title: _titleController.text,
-        content: _contentController.text,
-        paragraphFonts: _paragraphFonts,
-        contentSelectionOffset: nextValue.selection.baseOffset,
-      ),
-      forceCheckpoint: true,
-    );
     setState(() {});
   }
 
