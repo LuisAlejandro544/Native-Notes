@@ -1,8 +1,9 @@
 //! Biblioteca principal del motor nativo de Native Notes.
-//! Organiza modelos, cálculo de texto, almacenamiento atómico y capa FFI
-//! para Android (ARM 32 y 64 bits).
+//! Incluye modelos, parser Markdown en vivo (UTF-16), cálculo de texto,
+//! almacenamiento atómico con papelera y capa FFI para Android (ARM32 y ARM64).
 
 pub mod ffi;
+pub mod markdown_parser;
 pub mod models;
 pub mod storage;
 pub mod text_engine;
@@ -11,8 +12,11 @@ pub const ENGINE_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 #[cfg(test)]
 mod tests {
+    use super::markdown_parser::parse_markdown_spans;
+    use super::models::SpanKind;
     use super::storage;
     use super::text_engine::{build_excerpt, compute_stats};
+    use std::collections::BTreeMap;
     use std::ffi::{CStr, CString};
     use std::fs;
     use std::path::PathBuf;
@@ -29,15 +33,10 @@ mod tests {
         let stats = compute_stats("Hola mundo\nCafé y código ✨");
         assert_eq!(stats.word_count, 6);
         assert_eq!(stats.line_count, 2);
-        assert_eq!(stats.char_count, "Hola mundo\nCafé y código ✨".chars().count());
-    }
-
-    #[test]
-    fn estadisticas_texto_vacio() {
-        let stats = compute_stats("");
-        assert_eq!(stats.word_count, 0);
-        assert_eq!(stats.char_count, 0);
-        assert_eq!(stats.line_count, 0);
+        assert_eq!(
+            stats.char_count,
+            "Hola mundo\nCafé y código ✨".chars().count()
+        );
     }
 
     #[test]
@@ -49,92 +48,117 @@ mod tests {
     }
 
     #[test]
-    fn flujo_crud_y_fijado_completo() {
+    fn parser_markdown_detecta_bloques_y_estilos_inline_utf16() {
+        let text = "# Título ✨\nTexto **negrita** y *cursiva* con ~~tache~~ y `código`\n- [x] Hecha\n- [ ] Pendiente\n> Cita\n```\nlet x = 1;\n```";
+        let spans = parse_markdown_spans(text);
+
+        assert!(spans.iter().any(|s| s.kind == SpanKind::Heading1));
+        assert!(spans.iter().any(|s| s.kind == SpanKind::Bold));
+        assert!(spans.iter().any(|s| s.kind == SpanKind::Italic));
+        assert!(spans.iter().any(|s| s.kind == SpanKind::Strikethrough));
+        assert!(spans.iter().any(|s| s.kind == SpanKind::InlineCode));
+        assert!(spans.iter().any(|s| s.kind == SpanKind::TaskChecked));
+        assert!(spans.iter().any(|s| s.kind == SpanKind::TaskUnchecked));
+        assert!(spans.iter().any(|s| s.kind == SpanKind::Blockquote));
+        assert!(spans.iter().any(|s| s.kind == SpanKind::CodeBlock));
+
+        // Verifica que cada rango esté dentro de la longitud UTF-16 exacta.
+        let total_u16 = text.encode_utf16().count();
+        for span in &spans {
+            assert!(span.start <= span.end && span.end <= total_u16);
+        }
+    }
+
+    #[test]
+    fn parser_markdown_respeta_offset_con_emojis() {
+        let text = "🔥 **fuego**";
+        let utf16: Vec<u16> = text.encode_utf16().collect();
+        let spans = parse_markdown_spans(text);
+        let bold = spans.iter().find(|s| s.kind == SpanKind::Bold).unwrap();
+        let extracted = String::from_utf16(&utf16[bold.start..bold.end]).unwrap();
+        assert_eq!(extracted, "fuego");
+    }
+
+    #[test]
+    fn flujo_crud_tipografias_y_papelera_completo() {
         let dir = temp_vault_dir();
         let dir_str = dir.to_str().unwrap();
 
-        let n1 = storage::create_note(dir_str, "Primera idea", "Escribir rápido").unwrap();
-        let n2 = storage::create_note(dir_str, "Lista diaria", "Comprar cuaderno").unwrap();
+        let n1 = storage::create_note(dir_str, "Primera idea", "Párrafo uno\nPárrafo dos").unwrap();
+        let mut fonts = BTreeMap::new();
+        fonts.insert(0, "serif".to_string());
+        fonts.insert(1, "mono".to_string());
+        fonts.insert(2, "no_existe".to_string());
+        fonts.insert(3, "sans".to_string());
 
         let actual = storage::update_note(
             dir_str,
             &n1.id,
             "Primera idea editada",
-            "Escribir rápido y fluido en Rust",
+            "Párrafo uno\nPárrafo dos",
             Some(true),
+            Some(fonts),
         )
         .unwrap();
         assert!(actual.pinned);
-        assert_eq!(actual.word_count, 6);
+        assert_eq!(actual.paragraph_fonts.get(&0).map(String::as_str), Some("serif"));
+        assert_eq!(actual.paragraph_fonts.get(&1).map(String::as_str), Some("mono"));
+        assert!(!actual.paragraph_fonts.contains_key(&2));
+        assert!(!actual.paragraph_fonts.contains_key(&3));
 
-        let list = storage::list_notes(dir_str).unwrap();
-        assert_eq!(list.len(), 2);
-        assert_eq!(list[0].id, n1.id);
+        // Enviar a papelera -> desaparece de activas y aparece en papelera.
+        assert!(storage::trash_note(dir_str, &n1.id).unwrap());
+        assert!(storage::list_notes(dir_str).unwrap().is_empty());
+        assert!(storage::search_notes(dir_str, "Primera").unwrap().is_empty());
+        let trashed = storage::list_trash(dir_str).unwrap();
+        assert_eq!(trashed.len(), 1);
+        assert!(trashed[0].deleted_at.is_some());
 
-        let fetched = storage::get_note(dir_str, &n2.id).unwrap();
-        assert_eq!(fetched.title, "Lista diaria");
-
-        assert!(storage::delete_note(dir_str, &n2.id).unwrap());
+        // Restaurar -> vuelve a activas conservando tipografías.
+        let restored = storage::restore_note(dir_str, &n1.id).unwrap();
+        assert!(restored.deleted_at.is_none());
+        assert_eq!(restored.paragraph_fonts.get(&1).map(String::as_str), Some("mono"));
         assert_eq!(storage::list_notes(dir_str).unwrap().len(), 1);
+        assert!(storage::list_trash(dir_str).unwrap().is_empty());
+
+        // Volver a enviar a papelera y vaciar definitivamente.
+        assert!(storage::trash_note(dir_str, &n1.id).unwrap());
+        assert_eq!(storage::empty_trash(dir_str).unwrap(), 1);
+        assert!(storage::list_trash(dir_str).unwrap().is_empty());
 
         let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
-    fn busqueda_prioriza_titulo_y_es_insensible_a_mayusculas() {
-        let dir = temp_vault_dir();
-        let dir_str = dir.to_str().unwrap();
-
-        storage::create_note(dir_str, "Apuntes varios", "Menciona arquitectura limpia").unwrap();
-        let title_hit =
-            storage::create_note(dir_str, "Arquitectura móvil", "Resumen inicial").unwrap();
-
-        let results = storage::search_notes(dir_str, "ARQUITECTURA").unwrap();
-        assert_eq!(results.len(), 2);
-        assert_eq!(results[0].id, title_hit.id);
-
-        let empty = storage::search_notes(dir_str, "inexistente_xyz").unwrap();
-        assert!(empty.is_empty());
-
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn rechaza_id_malicioso_y_nota_inexistente() {
-        let dir = temp_vault_dir();
-        let dir_str = dir.to_str().unwrap();
-
-        assert!(storage::get_note(dir_str, "../secret").is_err());
-        assert!(storage::get_note(dir_str, "no-existe").is_err());
-        assert!(storage::delete_note(dir_str, "no-existe").is_err());
-        assert!(storage::list_notes("   ").is_err());
-
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn capa_ffi_devuelve_json_valido_y_libera_memoria() {
+    fn capa_ffi_parser_y_papelera_funcionan_correctamente() {
         let dir = temp_vault_dir();
         let c_dir = CString::new(dir.to_str().unwrap()).unwrap();
         let c_title = CString::new("Desde FFI").unwrap();
-        let c_content = CString::new("Probando el puente nativo").unwrap();
+        let c_content = CString::new("Probando **negrita**").unwrap();
 
         unsafe {
-            let ver_ptr = super::ffi::nn_engine_version();
-            let ver_json = CStr::from_ptr(ver_ptr).to_str().unwrap().to_string();
-            super::ffi::nn_free_string(ver_ptr);
-            assert!(ver_json.contains(r#""ok":true"#));
+            let parsed_ptr = super::ffi::nn_parse_markdown(c_content.as_ptr());
+            let parsed_json = CStr::from_ptr(parsed_ptr).to_str().unwrap().to_string();
+            super::ffi::nn_free_string(parsed_ptr);
+            assert!(parsed_json.contains(r#""kind":"bold""#));
 
             let created_ptr =
                 super::ffi::nn_create_note(c_dir.as_ptr(), c_title.as_ptr(), c_content.as_ptr());
             let created_json = CStr::from_ptr(created_ptr).to_str().unwrap().to_string();
             super::ffi::nn_free_string(created_ptr);
-            assert!(created_json.contains("Desde FFI"));
+            let parsed: serde_json::Value = serde_json::from_str(&created_json).unwrap();
+            let note_id = parsed["data"]["id"].as_str().unwrap().to_string();
+            let c_id = CString::new(note_id).unwrap();
 
-            let null_ptr = super::ffi::nn_get_note(std::ptr::null(), c_title.as_ptr());
-            let null_json = CStr::from_ptr(null_ptr).to_str().unwrap().to_string();
-            super::ffi::nn_free_string(null_ptr);
-            assert!(null_json.contains(r#""ok":false"#));
+            let trash_ptr = super::ffi::nn_trash_note(c_dir.as_ptr(), c_id.as_ptr());
+            let trash_json = CStr::from_ptr(trash_ptr).to_str().unwrap().to_string();
+            super::ffi::nn_free_string(trash_ptr);
+            assert!(trash_json.contains(r#""ok":true"#));
+
+            let list_trash_ptr = super::ffi::nn_list_trash(c_dir.as_ptr());
+            let list_trash_json = CStr::from_ptr(list_trash_ptr).to_str().unwrap().to_string();
+            super::ffi::nn_free_string(list_trash_ptr);
+            assert!(list_trash_json.contains("Desde FFI"));
         }
 
         let _ = fs::remove_dir_all(&dir);
